@@ -4992,6 +4992,7 @@ async function _atribuirFornecedorCard(ordemId, fornId){
   // Fechar popup
   document.getElementById('fornPopup')?.remove(); _popupFornId=null;
   const c = ordens.find(x=>x.id===ordemId); if(!c) return;
+  if(c.col === 'orcamento'){ toast('Orçamento: lista só para consulta. Converta em pedido para contratar o fornecedor.','warn'); return; }
   const f = forns.find(x=>x.id===fornId); if(!f) return;
   if(await _bloqueiaSePrazoVencido(c, f)) return;
   const bairro = (c.bairro||'').toLowerCase().trim();
@@ -5140,7 +5141,8 @@ function _renderFornSugestao(c){
     drop.style.display='block';
   };
 
-  let inner = `<div style="margin-bottom:8px"><a href="${_mapsUrl(c)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" style="font-size:11px;font-weight:700;color:#3b82f6;text-decoration:none">📍 Ver local no mapa${_cepFmt(c.cep)?' · CEP '+_cepFmt(c.cep):''}</a></div>`;
+  let inner = (c.col==='orcamento'?`<div style="margin-bottom:8px;padding:6px 8px;border-radius:6px;background:rgba(59,130,246,.10);color:#3b82f6;font-size:11px;font-weight:700">🔍 Orçamento — só consulta: veja quem atende e o preço. Para contratar, converta em pedido.</div>`:'')
+    + `<div style="margin-bottom:8px"><a href="${_mapsUrl(c)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" style="font-size:11px;font-weight:700;color:#3b82f6;text-decoration:none">📍 Ver local no mapa${_cepFmt(c.cep)?' · CEP '+_cepFmt(c.cep):''}</a></div>`;
 
   if(compativeis.length){
     inner += `<div style="font-size:10px;font-weight:700;color:#16a34a;text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">✓ Atendem ${labelBairro} (${compativeis.length})</div>`;
@@ -5300,6 +5302,7 @@ async function _atribuirFornecedor(fornId){
   track('btn_atribuir_forn', fornId);
   const c = ordens.find(x => x.id === _detailId);
   if(!c) return;
+  if(c.col === 'orcamento'){ toast('Orçamento: lista só para consulta. Converta em pedido para contratar o fornecedor.','warn'); return; }
   const f = forns.find(x => x.id === fornId);
   if(!f) return;
   if(await _bloqueiaSePrazoVencido(c, f)) return;

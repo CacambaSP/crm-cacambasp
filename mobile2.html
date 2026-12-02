@@ -837,7 +837,7 @@ input,select,textarea,button{font-family:var(--font)}
     <div class="modal-header">
       <div class="modal-ico" style="background:var(--r2);font-size:20px">🚛</div>
       <div style="flex:1;min-width:0">
-        <div class="modal-title">Contratar fornecedor</div>
+        <div class="modal-title" id="af_titulo">Contratar fornecedor</div>
         <div style="font-size:12px;color:var(--mut)" id="af_bairro_label">—</div>
         <a id="af_mapa" href="#" target="_blank" rel="noopener" style="display:inline-block;margin-top:4px;font-size:12px;font-weight:700;color:#3b82f6;text-decoration:none">📍 Ver no mapa</a>
       </div>
@@ -1584,9 +1584,28 @@ function _waFornAbrir(f, texto) {
   }
 }
 
+// Modo consulta (orçamento / nova ordem): mostra quem atende e os preços, sem atribuir nada
+let _afConsulta = false, _afConsultaForn = null;
+function abrirConsultaForn(id) {
+  const o = _ordens.find(x=>x.id===id); if(!o) return;
+  _abrirListaForn(o, true);
+}
+function abrirConsultaFornNova() {
+  const v = k => (document.getElementById(k)?.value||'').trim();
+  const o = {id:null, bairro:v('nv_bairro'), cidade:v('nv_cidade')||'São Paulo', logradouro:v('nv_rua'), cep:''};
+  if(!o.bairro){ toast('Digite o bairro primeiro','warn'); return; }
+  _abrirListaForn(o, true);
+}
 function abrirAtribuirForn(id) {
   _detalheId = id;
   const o = _ordens.find(x=>x.id===id); if(!o) return;
+  _abrirListaForn(o, false);
+}
+function _abrirListaForn(o, consulta) {
+  _afConsulta = !!consulta;
+  _afConsultaForn = consulta ? (o.forn_id||null) : null;
+  const tit = document.getElementById('af_titulo');
+  if(tit) tit.textContent = consulta ? '🔍 Quem atende — só consulta' : 'Contratar fornecedor';
 
   // Label com bairro e endereço
   const infoLabel = [o.bairro, o.logradouro].filter(Boolean).join(' · ');
@@ -1597,7 +1616,7 @@ function abrirAtribuirForn(id) {
   // Aviso de pendência do cliente (pode ter vindo do cadastro sem passar pela verificação da Nova Ordem)
   const afAvisoEl = document.getElementById('af_pendencia_aviso');
   if(afAvisoEl){
-    const avisoTxt = _pendenciaAvisoHTML(o.cel||o.wh, o.id);
+    const avisoTxt = (o.cel||o.wh) ? _pendenciaAvisoHTML(o.cel||o.wh, o.id) : '';
     afAvisoEl.innerHTML = avisoTxt;
     afAvisoEl.style.display = avisoTxt ? 'block' : 'none';
   }
@@ -1661,6 +1680,7 @@ function renderListaForn(filtro, fornAtualId) {
 }
 
 function filtrarListaForn(val) {
+  if(_afConsulta){ renderListaForn(val, _afConsultaForn); return; }
   const o = _ordens.find(x=>x.id===_detalheId);
   renderListaForn(val, o?.forn_id);
 }
@@ -1679,7 +1699,7 @@ function fornItemHTML(s, fornAtualId, cores) {
         <div class="forn-nome">${f.nome}${ativo?' ✓':''}</div>
         <span class="forn-badge ${s.tipo==='compativel'?'compat':(s.tipo==='vizinho'||s.tipo==='conferir')?'vizinho':'geral'}">${s.tipo==='compativel'?(s.vezes>0?'✓ bairro · já atendeu '+s.vezes+'x':s.validado==='cep'?'✓ região do CEP':'✓ bairro'):s.tipo==='vizinho'?'⚠️ '+((s.reg&&s.reg.bairro)||'vizinho'):s.tipo==='conferir'?'⚠️ "'+((s.reg&&s.reg.bairro)||'?')+'" · outra região':'geral'}</span>
       </div>
-      <div class="forn-preco">${preco>0?'R$ '+fmt(preco):'—'}</div>
+      <div class="forn-preco" style="text-align:right">${preco>0?'R$ '+fmt(preco):'—'}${_afConsulta&&isAdmin()&&s.preco>0&&s.preco_cli>0?`<div style="font-size:11px;font-weight:600;color:var(--mut)">custo R$ ${fmt(s.preco)}</div>`:''}</div>
     </div>
     <div style="display:flex;gap:6px;margin-top:8px;padding-left:46px">
       <button onclick="event.stopPropagation();abrirAgendaForn('${f.id}')" style="padding:5px 12px;border-radius:7px;border:1px solid var(--bor);background:var(--card);color:var(--wa-c);font-size:11px;font-weight:700;cursor:pointer">📲 Agenda</button>
@@ -1752,6 +1772,7 @@ async function _bloqueiaSePrazoVencidoMobile(o, f){
 }
 
 async function selecionarFornecedor(fornId) {
+  if(_afConsulta){ toast('Só consulta — para contratar, converta em pedido','warn'); return; }
   const o = _ordens.find(x=>x.id===_detalheId); if(!o) return;
   const f = _forns.find(x=>x.id===fornId); if(!f) return;
   if(await _bloqueiaSePrazoVencidoMobile(o, f)) return;
@@ -3802,6 +3823,7 @@ function _actionCardHTMLBase(o, tipoAcao, loteMode=false) {
   if(tipoAcao === 'orcamento') {
     acoes = `
       <button class="ac-btn ac-btn-g" onclick="event.stopPropagation();converterOrcamento('${o.id}')">Converter em pedido</button>
+      <button class="ac-btn ac-btn-ghost" onclick="event.stopPropagation();abrirConsultaForn('${o.id}')">🔍 Fornecedores</button>
       ${tel?`<a class="ac-btn ac-btn-ghost" href="tel:+55${tel}" onclick="event.stopPropagation()">Ligar</a>`:''}
       <button class="ac-btn ac-btn-ghost" onclick="event.stopPropagation();enviarWA('${o.id}')">WA</button>`;
     return `<div class="action-card" onclick="abrirDetalhe('${o.id}')">
@@ -6005,6 +6027,7 @@ function renderNova() {
       <div class="form-field"><label>Cidade</label><input type="text" id="nv_cidade" placeholder="São Paulo" value="São Paulo"></div>
     </div>
     <div id="forn-sug-wrap"></div>
+    <div style="padding:0 15px 12px"><button type="button" class="btn btn-sm" style="width:100%" onclick="abrirConsultaFornNova()">🔍 Ver fornecedores do bairro</button></div>
     <div class="form-group">
       <div class="form-group-title">Serviço</div>
       <div class="form-field"><label>Quantidade de caçambas</label><div style="display:flex;align-items:center;gap:12px;padding:0 2px"><button type="button" onclick="nv_qtd.value=Math.max(1,parseInt(nv_qtd.value||1)-1)" style="width:36px;height:36px;border-radius:8px;border:1px solid var(--bor);background:var(--card);color:var(--txt);font-size:20px;cursor:pointer;flex-shrink:0">−</button><input type="number" id="nv_qtd" value="1" min="1" max="10" style="flex:1;text-align:center;font-size:20px;font-weight:800;color:var(--acc);background:transparent;border:none;outline:none"><button type="button" onclick="nv_qtd.value=Math.min(10,parseInt(nv_qtd.value||1)+1)" style="width:36px;height:36px;border-radius:8px;border:1px solid var(--bor);background:var(--card);color:var(--txt);font-size:20px;cursor:pointer;flex-shrink:0">+</button></div></div>
@@ -6341,7 +6364,7 @@ function renderDetalhe(id) {
     <button class="detail-action da-acc" onclick="enviarTracking('${o.id}')"><div class="da-ico"><svg viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></div>Tracking</button>
   </div>
   ${o.col!=='concluido'?`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
-    ${_modoSimples?'':(!o.forn_id?`<button class="ac-btn ac-btn-primary" style="flex:1" onclick="abrirAtribuirForn('${o.id}')">Contratar fornecedor</button>`:`<button class="ac-btn ac-btn-ghost" style="flex:1" onclick="abrirAtribuirForn('${o.id}')">Trocar fornecedor</button>`)}
+    ${o.col==='orcamento'?`<button class="ac-btn ac-btn-ghost" style="flex:1" onclick="abrirConsultaForn('${o.id}')">🔍 Fornecedores (consulta)</button>`:_modoSimples?'':(!o.forn_id?`<button class="ac-btn ac-btn-primary" style="flex:1" onclick="abrirAtribuirForn('${o.id}')">Contratar fornecedor</button>`:`<button class="ac-btn ac-btn-ghost" style="flex:1" onclick="abrirAtribuirForn('${o.id}')">Trocar fornecedor</button>`)}
     ${_modoSimples?'':`<button class="ac-btn ac-btn-ghost" onclick="abrirRemarcar('${o.id}')">Remarcar</button>`}
     ${o.forn_id&&!o.forn_pago?`<button class="ac-btn" class="ac-btn-g" onclick="abrirPagarForn('${o.id}')">Pagar forn.</button>`:''}
     ${!_modoSimples&&o.forn_id&&!o.forn_pago?`<button class="ac-btn ac-btn-ghost" class="ac-btn-r" onclick="trocarFornecedor('${o.id}')">Remover fornecedor</button>`:''}
