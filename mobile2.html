@@ -839,6 +839,7 @@ input,select,textarea,button{font-family:var(--font)}
       <div style="flex:1;min-width:0">
         <div class="modal-title">Contratar fornecedor</div>
         <div style="font-size:12px;color:var(--mut)" id="af_bairro_label">—</div>
+        <a id="af_mapa" href="#" target="_blank" rel="noopener" style="display:inline-block;margin-top:4px;font-size:12px;font-weight:700;color:#3b82f6;text-decoration:none">📍 Ver no mapa</a>
       </div>
       <div class="modal-close" onclick="closeModal('atribuirFornModal')">✕</div>
     </div>
@@ -1511,6 +1512,13 @@ function _fornMatchBairro(f, bairro, cidade) {
   return {match:'geral', reg:null, preco:0};
 }
 
+// ── GOOGLE MAPS (12/2026): abre o local da obra para decidir o fornecedor à mão ──
+function _cepFmt(cep){ const d=(cep||'').replace(/\D/g,''); return d.length===8 ? d.slice(0,5)+'-'+d.slice(5) : ''; }
+function _mapsUrl(o){
+  const q=[o.logradouro, o.bairro, o.cidade, _cepFmt(o.cep)].map(x=>(x||'').toString().trim()).filter(Boolean).join(', ');
+  return 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(q||'São Paulo');
+}
+
 // ── VALIDAÇÃO DE NOME PARECIDO (12/2026) ──
 // "Vila Nova" x "Vila Nova Conceição": nome só contido no outro não basta.
 // Só conta como "atende o bairro" se o fornecedor já atendeu esse bairro
@@ -1583,6 +1591,7 @@ function abrirAtribuirForn(id) {
   // Label com bairro e endereço
   const infoLabel = [o.bairro, o.logradouro].filter(Boolean).join(' · ');
   document.getElementById('af_bairro_label').textContent = infoLabel || 'Bairro não informado';
+  const afMapa=document.getElementById('af_mapa'); if(afMapa){ afMapa.href=_mapsUrl(o); afMapa.textContent='📍 Ver no mapa'+(_cepFmt(o.cep)?' · CEP '+_cepFmt(o.cep):''); }
   document.getElementById('af_busca').value = '';
 
   // Aviso de pendência do cliente (pode ter vindo do cadastro sem passar pela verificação da Nova Ordem)
@@ -6351,6 +6360,7 @@ function renderDetalhe(id) {
     <div class="detail-section-title">Serviço</div>
     <div class="detail-row"><div class="detail-key">Endereço</div><div class="detail-val">${o.logradouro||'—'}</div></div>
     <div class="detail-row"><div class="detail-key">Bairro</div><div class="detail-val">${o.bairro||'—'}</div></div>
+    <div class="detail-row"><div class="detail-key">CEP</div><div class="detail-val"><a href="${_mapsUrl(o)}" target="_blank" rel="noopener" style="color:#3b82f6;font-weight:700;text-decoration:none">${_cepFmt(o.cep)||'Ver no mapa'} 📍</a></div></div>
     <div class="detail-row"><div class="detail-key">Tipo</div><div class="detail-val">${o.tipo||'—'}</div></div>
     <div class="detail-row"><div class="detail-key">Data</div><div class="detail-val">${dateF(o.data)}</div></div>
     <div class="detail-row"><div class="detail-key">Fornecedor</div><div class="detail-val">${forn?.nome||'—'}</div></div>

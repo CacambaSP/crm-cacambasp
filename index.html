@@ -4575,7 +4575,11 @@ function fillDetail(c){
   document.getElementById('d_cel').textContent=c.cel||'-';
   document.getElementById('d_tipo').textContent=c.tipo||'-';
   document.getElementById('d_data').textContent=dateF(c.data);
-  document.getElementById('d_end').textContent=[c.logradouro,c.bairro,c.cidade].filter(Boolean).join(', ')||'-';
+  { const dEnd=document.getElementById('d_end'); dEnd.textContent=[c.logradouro,c.bairro,c.cidade].filter(Boolean).join(', ')||'-';
+    const aMapa=document.createElement('a'); aMapa.href=_mapsUrl(c); aMapa.target='_blank'; aMapa.rel='noopener';
+    aMapa.style.cssText='margin-left:6px;color:#3b82f6;font-weight:700;text-decoration:none;white-space:nowrap';
+    aMapa.textContent=(_cepFmt(c.cep)?'· CEP '+_cepFmt(c.cep)+' ':'')+'📍'; aMapa.title='Ver no Google Maps';
+    dEnd.appendChild(aMapa); }
   document.getElementById('d_forn').textContent=f?f.nome:'-';
   document.getElementById('d_resp').textContent=u?u.nome:'-';
   document.getElementById('d_crm').textContent=c.crm_id||'-';
@@ -4776,6 +4780,13 @@ function _fornMatchBairro(f, bairro, cidade){
   }
   // Nenhum match — retorna geral
   return {match:'geral', reg:null, preco:f.preco_padrao||0};
+}
+
+// ── GOOGLE MAPS (12/2026): abre o local da obra para decidir o fornecedor à mão ──
+function _cepFmt(cep){ const d=(cep||'').replace(/\D/g,''); return d.length===8 ? d.slice(0,5)+'-'+d.slice(5) : ''; }
+function _mapsUrl(o){
+  const q=[o.logradouro, o.bairro, o.cidade, _cepFmt(o.cep)].map(x=>(x||'').toString().trim()).filter(Boolean).join(', ');
+  return 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(q||'São Paulo');
 }
 
 // ── VALIDAÇÃO DE NOME PARECIDO (12/2026) ──
@@ -5129,7 +5140,7 @@ function _renderFornSugestao(c){
     drop.style.display='block';
   };
 
-  let inner = '';
+  let inner = `<div style="margin-bottom:8px"><a href="${_mapsUrl(c)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" style="font-size:11px;font-weight:700;color:#3b82f6;text-decoration:none">📍 Ver local no mapa${_cepFmt(c.cep)?' · CEP '+_cepFmt(c.cep):''}</a></div>`;
 
   if(compativeis.length){
     inner += `<div style="font-size:10px;font-weight:700;color:#16a34a;text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">✓ Atendem ${labelBairro} (${compativeis.length})</div>`;
