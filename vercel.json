@@ -17,5 +17,17 @@
         }
       ]
     }
+  ],
+  "redirects": [
+    {
+      "source": "/guia-crm.html",
+      "destination": "/index.html",
+      "permanent": false
+    },
+    {
+      "source": "/guia-crm",
+      "destination": "/index.html",
+      "permanent": false
+    }
   ]
 }
