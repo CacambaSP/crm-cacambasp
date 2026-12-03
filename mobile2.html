@@ -1076,7 +1076,7 @@ input,select,textarea,button{font-family:var(--font)}
     </div>
     <div class="modal-body">
       <div class="mfi"><label>Preço Fornecedor (R$)</label><input type="number" id="pf_custo" placeholder="0" min="0" step="1"></div>
-      <div class="mfi"><label>Preço Cliente (R$)</label><input type="number" id="pf_cliente" placeholder="0" min="0" step="1"></div>
+      <div class="mfi"><label>Preço Cliente SEM NF (R$)</label><input type="number" id="pf_cliente" placeholder="0" min="0" step="1"></div>
       <div class="modal-footer">
         <button class="btn" onclick="closeModal('precoFornModal')">Cancelar</button>
         <button class="btn acc" onclick="_confirmarModalPrecoForn()">💾 Confirmar e atribuir</button>
@@ -1615,7 +1615,8 @@ function abrirAtribuirForn(id) {
       return;
     }
     const preco = res.reg ? parseFloat(res.reg.preco||0) : 0;
-    const preco_cli = res.reg ? parseFloat(res.reg.preco_cli||res.reg.preco||0) : 0;
+    // Preço do cliente vem SÓ do preco_cli do bairro. Nunca usar o custo (preco) no lugar — isso gravava o custo como valor do cliente.
+    const preco_cli = res.reg ? parseFloat(res.reg.preco_cli||0) : 0;
     if(res.match==='compativel') _af_compativeis.push({f, preco, preco_cli, tipo:'compativel', reg:res.reg, vezes:res.vezes||0, validado:res.validado||''});
     else if(res.match==='vizinho') _af_vizinhos.push({f, preco, preco_cli, tipo:'vizinho', reg:res.reg});
     else if(res.match==='conferir') _af_conferir.push({f, preco, preco_cli, tipo:'conferir', reg:res.reg});
@@ -1671,7 +1672,10 @@ function fornItemHTML(s, fornAtualId, cores) {
   const cor = cores[idx % cores.length];
   const ini = f.nome.split(' ').map(w=>w[0]).slice(0,2).join('').toUpperCase();
   const ativo = f.id === fornAtualId;
-  const preco = s.preco_cli > 0 ? s.preco_cli : s.preco;
+  // Mostra o preço do cliente; se o bairro não tem, mostra o custo identificado como "custo" (para não parecer preço do cliente)
+  const precoLbl = s.preco_cli > 0 ? 'R$ '+fmt(s.preco_cli)
+                 : s.preco > 0 ? '<span style="font-size:10px;color:var(--mut);font-weight:600">custo</span> R$ '+fmt(s.preco)
+                 : '—';
   return `<div class="forn-item ${s.tipo==='compativel'?'compativel':''} ${ativo?'ativo':''}" style="flex-direction:column;gap:0;padding:10px 12px">
     <div onclick="selecionarFornecedor('${f.id}')" style="display:flex;align-items:center;gap:10px;width:100%;cursor:pointer">
       <div class="forn-av" style="background:${cor}22;color:${cor}">${ini}</div>
@@ -1679,7 +1683,7 @@ function fornItemHTML(s, fornAtualId, cores) {
         <div class="forn-nome">${f.nome}${ativo?' ✓':''}</div>
         <span class="forn-badge ${s.tipo==='compativel'?'compat':(s.tipo==='vizinho'||s.tipo==='conferir')?'vizinho':'geral'}">${s.tipo==='compativel'?(s.vezes>0?'✓ bairro · já atendeu '+s.vezes+'x':s.validado==='cep'?'✓ região do CEP':'✓ bairro'):s.tipo==='vizinho'?'⚠️ '+((s.reg&&s.reg.bairro)||'vizinho'):s.tipo==='conferir'?'⚠️ "'+((s.reg&&s.reg.bairro)||'?')+'" · outra região':'geral'}</span>
       </div>
-      <div class="forn-preco">${preco>0?'R$ '+fmt(preco):'—'}</div>
+      <div class="forn-preco">${precoLbl}</div>
     </div>
     <div style="display:flex;gap:6px;margin-top:8px;padding-left:46px">
       <button onclick="event.stopPropagation();abrirAgendaForn('${f.id}')" style="padding:5px 12px;border-radius:7px;border:1px solid var(--bor);background:var(--card);color:var(--wa-c);font-size:11px;font-weight:700;cursor:pointer">📲 Agenda</button>
@@ -1709,17 +1713,19 @@ async function _addBairroAoFornecedorMobile(f, bairro, cidade, preco, precoCli, 
 
 // ── Modal: pede preço fornecedor/cliente quando o bairro não bate com nada cadastrado ──
 let _precoFornCbMobile = null;
-function _abrirModalPrecoForn(o, f, onConfirm){
+function _abrirModalPrecoForn(o, f, onConfirm, opts){
+  opts = opts || {};
   _precoFornCbMobile = onConfirm;
-  document.getElementById('pf_titulo').textContent = 'Preço para ' + (o.bairro||'este bairro');
-  document.getElementById('pf_sub').textContent = f.nome + ' ainda não atende esse bairro';
-  document.getElementById('pf_custo').value = '';
+  document.getElementById('pf_titulo').textContent = opts.titulo || ('Preço para ' + (o.bairro||'este bairro'));
+  document.getElementById('pf_sub').textContent = opts.sub || (f.nome + ' ainda não atende esse bairro');
+  document.getElementById('pf_custo').value = opts.custo > 0 ? opts.custo : '';
   document.getElementById('pf_cliente').value = '';
   openModal('precoFornModal');
 }
 function _confirmarModalPrecoForn(){
   const custo = parseFloat(document.getElementById('pf_custo')?.value)||0;
   const cliente = parseFloat(document.getElementById('pf_cliente')?.value)||0;
+  if(!(cliente > 0)) toast('Valor do cliente em branco — preencha na ordem antes de cobrar','err');
   closeModal('precoFornModal');
   const cb = _precoFornCbMobile; _precoFornCbMobile = null;
   if(cb) cb(custo, cliente);
@@ -1765,6 +1771,20 @@ async function selecionarFornecedor(fornId) {
     });
     return;
   }
+  // Ordem ainda sem valor do cliente e o bairro do fornecedor não tem preço do cliente cadastrado:
+  // pede o valor SEM NF agora (antes o sistema gravava o custo do fornecedor no lugar do valor do cliente).
+  if(s && !(parseFloat(o.rec) > 0) && !(s.preco_cli > 0)){
+    closeModal('atribuirFornModal');
+    _abrirModalPrecoForn(o, f, (custo, cliente)=>{
+      const sAjust = Object.assign({}, s, {preco: custo>0 ? custo : s.preco, preco_cli: cliente});
+      _finalizarAtribuicaoFornMobile(o, f, sAjust, s.tipo==='vizinho');
+    }, {
+      titulo: 'Valor do cliente · ' + (o.bairro||'este bairro'),
+      sub: f.nome + ' — bairro sem preço do cliente cadastrado. Informe o valor SEM NF.',
+      custo: s.preco
+    });
+    return;
+  }
   closeModal('atribuirFornModal');
   await _finalizarAtribuicaoFornMobile(o, f, s, s && s.tipo==='vizinho');
 }
@@ -1780,11 +1800,11 @@ async function _finalizarAtribuicaoFornMobile(o, f, s, deveAdicionarBairro) {
     _pushPortalForn(f.id, o.crm_id, o.bairro);
   }
   if(precoForn>0 && !(parseFloat(o.cst)>0)) patch.cst = precoForn;
-  // Preencher rec com preco_cli somente se ainda não definido
-  // Se a ordem tem NF, somar o acréscimo de NF ao preco_cli
+  // Preencher rec com preco_cli somente se ainda não definido.
+  // rec é SEMPRE o valor SEM NF — os R$40 da NF são somados só na exibição/cobrança (regra central v3.0.7).
   const precoRec = s?.preco_cli > 0 ? s.preco_cli : 0;
   if(precoRec > 0 && !(parseFloat(o.rec) > 0)) {
-    patch.rec = precoRec + (o.nf_num ? (_nfAcrescimo||0) : 0);
+    patch.rec = precoRec;
   }
   try {
     await api(`ordens?id=eq.${o.id}`,'PATCH',patch,tok());
