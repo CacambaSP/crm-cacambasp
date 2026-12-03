@@ -1551,6 +1551,24 @@ function _fornVezesBairro(fid, bairro){
   let n=0; for(const b in h.bairros) if(_bairroExato(b,bairro)) n+=h.bairros[b];
   return n;
 }
+// ── Sugestão de fornecedor (12/2026) ──
+// Ordem: quem MAIS entregou no bairro primeiro; empate (ou sem histórico) → menor CUSTO; depois nome.
+function _cmpFornSug(a, b){
+  const va=a.vezes||0, vb=b.vezes||0;
+  if(vb!==va) return vb-va;
+  const ca=parseFloat(a.preco)>0?parseFloat(a.preco):Infinity, cb=parseFloat(b.preco)>0?parseFloat(b.preco):Infinity;
+  if(ca!==cb) return ca-cb;
+  return (a.f?.nome||'').localeCompare(b.f?.nome||'','pt-BR');
+}
+// Mostra SEMPRE os dois valores, com nome: custo do fornecedor e preço do cliente SEM NF.
+function _precosFornHtml(custo, cli){
+  custo=parseFloat(custo)||0; cli=parseFloat(cli)||0;
+  const c='<span style="font-size:11px;color:#f87171;font-family:var(--mono);white-space:nowrap">Custo '+(custo>0?'R$ '+fmt(custo):'—')+'</span>';
+  const p=cli>0
+    ?'<span style="font-size:11px;color:#4ade80;font-family:var(--mono);white-space:nowrap">Cliente R$ '+fmt(cli)+'</span>'
+    :'<span style="font-size:11px;color:#f59e0b;white-space:nowrap">Cliente: sem preço</span>';
+  return '<span style="display:inline-flex;flex-direction:column;align-items:flex-end;gap:1px;flex-shrink:0">'+c+p+'</span>';
+}
 function _fornValidarMatch(f, res, o){
   if(!res||!o) return res;
   const vezes=_fornVezesBairro(f.id, o.bairro);
@@ -1622,8 +1640,8 @@ function abrirAtribuirForn(id) {
     else if(res.match==='conferir') _af_conferir.push({f, preco, preco_cli, tipo:'conferir', reg:res.reg});
     else _af_gerais.push({f, preco:0, preco_cli:0, tipo:'geral'});
   });
-  // Quem já atendeu este bairro aparece primeiro (mais vezes no topo)
-  _af_compativeis.sort((a,b)=>(b.vezes||0)-(a.vezes||0) || a.f.nome.localeCompare(b.f.nome,'pt-BR'));
+  // Quem mais entregou neste bairro aparece primeiro; empate/sem histórico → menor custo
+  _af_compativeis.sort(_cmpFornSug);
 
   renderListaForn('', o.forn_id);
   openModal('atribuirFornModal');
@@ -1672,10 +1690,8 @@ function fornItemHTML(s, fornAtualId, cores) {
   const cor = cores[idx % cores.length];
   const ini = f.nome.split(' ').map(w=>w[0]).slice(0,2).join('').toUpperCase();
   const ativo = f.id === fornAtualId;
-  // Mostra o preço do cliente; se o bairro não tem, mostra o custo identificado como "custo" (para não parecer preço do cliente)
-  const precoLbl = s.preco_cli > 0 ? 'R$ '+fmt(s.preco_cli)
-                 : s.preco > 0 ? '<span style="font-size:10px;color:var(--mut);font-weight:600">custo</span> R$ '+fmt(s.preco)
-                 : '—';
+  // Mostra sempre os dois: custo do fornecedor e preço do cliente sem NF (fornecedor "geral" não tem preço no bairro)
+  const precoLbl = s.tipo==='geral' ? '—' : _precosFornHtml(s.preco, s.preco_cli);
   return `<div class="forn-item ${s.tipo==='compativel'?'compativel':''} ${ativo?'ativo':''}" style="flex-direction:column;gap:0;padding:10px 12px">
     <div onclick="selecionarFornecedor('${f.id}')" style="display:flex;align-items:center;gap:10px;width:100%;cursor:pointer">
       <div class="forn-av" style="background:${cor}22;color:${cor}">${ini}</div>
@@ -6132,29 +6148,29 @@ function buscarFornSugestao(bairro) {
   _novaFornSug = null;
   const wrap = document.getElementById('forn-sug-wrap');
   if(!bairro||bairro.length<3){wrap.innerHTML='';return;}
-  const b = bairro.trim().toLowerCase();
-  let melhor = null, melhorPreco = 0, melhorPrecoC = 0;
+  // Candidatos: fornecedores com o bairro cadastrado. Escolha: quem MAIS entregou no bairro;
+  // empate ou sem histórico → menor custo (_cmpFornSug).
+  const cands = [];
   _forns.forEach(f=>{
     if(!f.regioes) return;
-    const regioes = typeof f.regioes==='string'?JSON.parse(f.regioes):f.regioes;
+    let regioes = f.regioes;
+    if(typeof regioes==='string'){ try{ regioes=JSON.parse(regioes); }catch(e){ return; } }
     const arr = Array.isArray(regioes)?regioes:[regioes];
-    arr.forEach(r=>{
-      if((r.bairro||'').toLowerCase()===b || (r.regiao||'').toLowerCase()===b) {
-        if(!melhor||(parseFloat(r.preco_cli||0)>0&&parseFloat(r.preco_cli||0)<melhorPrecoC||!melhorPrecoC)) {
-          melhor=f; melhorPreco=parseFloat(r.preco||0); melhorPrecoC=parseFloat(r.preco_cli||0);
-        }
-      }
-    });
+    const r = arr.find(r=>_bairroExato(r.bairro||r.regiao||'', bairro));
+    if(r) cands.push({f, preco:parseFloat(r.preco||0), preco_cli:parseFloat(r.preco_cli||0), vezes:_fornVezesBairro(f.id, bairro)});
   });
+  cands.sort(_cmpFornSug);
+  const melhor = cands[0];
   if(melhor) {
-    _novaFornSug={forn:melhor,preco:melhorPreco,preco_cli:melhorPrecoC};
+    _novaFornSug={forn:melhor.f,preco:melhor.preco,preco_cli:melhor.preco_cli};
+    const motivo = melhor.vezes>0 ? `já entregou ${melhor.vezes}x aqui` : 'menor custo';
     wrap.innerHTML=`<div class="forn-sug" onclick="aplicarFornSug()">
       <div class="forn-sug-ico">🏢</div>
       <div class="forn-sug-info">
         <div class="forn-sug-name">Sugerido · ${bairro}</div>
-        <div class="forn-sug-desc">${melhor.nome} — toque para aplicar</div>
+        <div class="forn-sug-desc">${melhor.f.nome} · ${motivo} — toque para aplicar</div>
       </div>
-      <div class="forn-sug-price">R$ ${fmt(melhorPrecoC||melhorPreco)}</div>
+      ${_precosFornHtml(melhor.preco, melhor.preco_cli)}
     </div>`;
   } else { wrap.innerHTML=''; }
 }
