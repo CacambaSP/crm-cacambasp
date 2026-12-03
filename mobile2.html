@@ -1481,10 +1481,8 @@ function _fornMatchBairro(f, bairro, cidade) {
     if(!rb) return false;
     if(!_bairroMatch(rb, bairro)) return false;
     // Filtro cidade: só bloqueia se AMBOS têm cidade E são diferentes
-    const rc = (r.cidade||'').toLowerCase().trim();
-    if(rc && cNorm && rc !== cNorm) return false;
-    // Se região não tem cidade mas bairro bateu → compatível mesmo assim
-    return true;
+    // Cidade: precisa bater. Região sem cidade cadastrada → deduz pelo histórico do fornecedor
+    return _regCidadeOk(f.id, r, cidade);
   });
   if(reg) return {match:'compativel', reg, preco:parseFloat(reg.preco||0)};
   // ── Busca vizinho fuzzy ──
@@ -1501,8 +1499,7 @@ function _fornMatchBairro(f, bairro, cidade) {
   regioes.forEach(r=>{
     const rb=r.bairro||r.regiao||r.nome||'';
     if(!rb) return;
-    const rc=(r.cidade||'').toLowerCase().trim();
-    if(rc&&cNorm&&rc!==cNorm) return;
+    if(!_regCidadeOk(f.id, r, cidade)) return;
     const score=_scoreViz(bairro,rb);
     if(score>melhorScore){melhorScore=score;melhorReg=r;}
   });
@@ -1534,22 +1531,52 @@ function _bairroExato(a, b){
   return wa.every(w=>wb.some(w2=>_palavraMatch(w,w2))) && wb.every(w=>wa.some(w2=>_palavraMatch(w,w2)));
 }
 let _fornHistCache=null, _fornHistN=-1;
+// Histórico de entregas por fornecedor (12/2026): bairro, bairro+cidade e CEP.
+// "Centro" existe em várias cidades — por isso a contagem considera a cidade e o CEP.
 function _fornHist(){
   if(_fornHistCache && _fornHistN===_ordens.length) return _fornHistCache;
   const m={};
   _ordens.forEach(o=>{
     if(!o.forn_id||o.cancel_motivo) return;
-    const h=m[o.forn_id]||(m[o.forn_id]={bairros:{},ceps:new Set()});
-    const b=_norm(o.bairro||''); if(b) h.bairros[b]=(h.bairros[b]||0)+1;
-    const c=(o.cep||'').replace(/\D/g,''); if(c.length===8) h.ceps.add(c.slice(0,3));
+    const h=m[o.forn_id]||(m[o.forn_id]={bairros:{},bairroCid:{},ceps:new Set(),ceps5:{}});
+    const b=_norm(o.bairro||''), cid=_norm(o.cidade||'');
+    if(b){ h.bairros[b]=(h.bairros[b]||0)+1; const k=b+'|'+cid; h.bairroCid[k]=(h.bairroCid[k]||0)+1; }
+    const c=(o.cep||'').replace(/\D/g,'');
+    if(c.length===8){ h.ceps.add(c.slice(0,3)); h.ceps5[c.slice(0,5)]=(h.ceps5[c.slice(0,5)]||0)+1; }
   });
   _fornHistCache=m; _fornHistN=_ordens.length;
   return m;
 }
-function _fornVezesBairro(fid, bairro){
+// Cidades onde o fornecedor já entregou nesse bairro → {cidade_normalizada: vezes}
+function _fornCidadesBairro(fid, bairro){
+  const h=_fornHist()[fid], out={}; if(!h||!bairro) return out;
+  for(const k in h.bairroCid){ const i=k.lastIndexOf('|'); const b=k.slice(0,i), cid=k.slice(i+1);
+    if(cid && _bairroExato(b,bairro)) out[cid]=(out[cid]||0)+h.bairroCid[k]; }
+  return out;
+}
+// Região cadastrada sem cidade: deduz a cidade pelo histórico. Retorna false só quando o
+// fornecedor já entregou nesse bairro APENAS em outra(s) cidade(s).
+function _regCidadeOk(fid, reg, cidade){
+  const cN=_norm(cidade||''); if(!cN) return true;
+  const rc=_norm(reg.cidade||'');
+  if(rc) return rc===cN;
+  const cids=_fornCidadesBairro(fid, reg.bairro||reg.regiao||reg.nome||'');
+  const ks=Object.keys(cids); if(!ks.length) return true;
+  return ks.includes(cN);
+}
+// Vezes que entregou no bairro — se a cidade for informada, só conta a mesma cidade
+function _fornVezesBairro(fid, bairro, cidade){
   const h=_fornHist()[fid]; if(!h||!bairro) return 0;
-  let n=0; for(const b in h.bairros) if(_bairroExato(b,bairro)) n+=h.bairros[b];
+  const cN=_norm(cidade||''); let n=0;
+  if(!cN){ for(const b in h.bairros) if(_bairroExato(b,bairro)) n+=h.bairros[b]; return n; }
+  for(const k in h.bairroCid){ const i=k.lastIndexOf('|'); const b=k.slice(0,i), cid=k.slice(i+1);
+    if((cid===cN||!cid) && _bairroExato(b,bairro)) n+=h.bairroCid[k]; }
   return n;
+}
+// Vezes que entregou na mesma região de CEP (5 primeiros dígitos)
+function _fornVezesCep(fid, cep){
+  const h=_fornHist()[fid], c=(cep||'').replace(/\D/g,''); if(!h||c.length!==8) return 0;
+  return h.ceps5[c.slice(0,5)]||0;
 }
 // ── Sugestão de fornecedor (12/2026) ──
 // Ordem: quem MAIS entregou no bairro primeiro; empate (ou sem histórico) → menor CUSTO; depois nome.
@@ -1571,15 +1598,15 @@ function _precosFornHtml(custo, cli){
 }
 function _fornValidarMatch(f, res, o){
   if(!res||!o) return res;
-  const vezes=_fornVezesBairro(f.id, o.bairro);
-  if(res.match!=='compativel'||!res.reg) return Object.assign({},res,{vezes});
+  const vezes=_fornVezesBairro(f.id, o.bairro, o.cidade), cepVezes=_fornVezesCep(f.id, o.cep);
+  if(res.match!=='compativel'||!res.reg) return Object.assign({},res,{vezes, cepVezes});
   let regs=f.regioes; if(typeof regs==='string'){try{regs=JSON.parse(regs);}catch(e){regs=[];}} if(!Array.isArray(regs)) regs=[];
-  const exata=regs.find(r=>_bairroExato(r.bairro||r.regiao||r.nome||'', o.bairro));
-  if(exata) return Object.assign({},res,{reg:exata, preco:parseFloat(exata.preco||0), vezes});
-  if(vezes>0) return Object.assign({},res,{vezes, validado:'historico'});
+  const exata=regs.find(r=>_bairroExato(r.bairro||r.regiao||r.nome||'', o.bairro) && _regCidadeOk(f.id, r, o.cidade));
+  if(exata) return Object.assign({},res,{reg:exata, preco:parseFloat(exata.preco||0), vezes, cepVezes});
+  if(vezes>0) return Object.assign({},res,{vezes, cepVezes, validado:'historico'});
   const cep=(o.cep||'').replace(/\D/g,''), h=_fornHist()[f.id];
-  if(cep.length===8 && h && h.ceps.has(cep.slice(0,3))) return Object.assign({},res,{vezes, validado:'cep'});
-  return Object.assign({},res,{match:'conferir', vezes});
+  if(cep.length===8 && h && h.ceps.has(cep.slice(0,3))) return Object.assign({},res,{vezes, cepVezes, validado:'cep'});
+  return Object.assign({},res,{match:'conferir', vezes, cepVezes});
 }
 
 // ── HELPER WHATSAPP FORNECEDOR ──
@@ -1635,7 +1662,7 @@ function abrirAtribuirForn(id) {
     const preco = res.reg ? parseFloat(res.reg.preco||0) : 0;
     // Preço do cliente vem SÓ do preco_cli do bairro. Nunca usar o custo (preco) no lugar — isso gravava o custo como valor do cliente.
     const preco_cli = res.reg ? parseFloat(res.reg.preco_cli||0) : 0;
-    if(res.match==='compativel') _af_compativeis.push({f, preco, preco_cli, tipo:'compativel', reg:res.reg, vezes:res.vezes||0, validado:res.validado||''});
+    if(res.match==='compativel') _af_compativeis.push({f, preco, preco_cli, tipo:'compativel', reg:res.reg, vezes:res.vezes||0, cepVezes:res.cepVezes||0, validado:res.validado||''});
     else if(res.match==='vizinho') _af_vizinhos.push({f, preco, preco_cli, tipo:'vizinho', reg:res.reg});
     else if(res.match==='conferir') _af_conferir.push({f, preco, preco_cli, tipo:'conferir', reg:res.reg});
     else _af_gerais.push({f, preco:0, preco_cli:0, tipo:'geral'});
@@ -1697,7 +1724,7 @@ function fornItemHTML(s, fornAtualId, cores) {
       <div class="forn-av" style="background:${cor}22;color:${cor}">${ini}</div>
       <div class="forn-info" style="flex:1;min-width:0">
         <div class="forn-nome">${f.nome}${ativo?' ✓':''}</div>
-        <span class="forn-badge ${s.tipo==='compativel'?'compat':(s.tipo==='vizinho'||s.tipo==='conferir')?'vizinho':'geral'}">${s.tipo==='compativel'?(s.vezes>0?'✓ bairro · já atendeu '+s.vezes+'x':s.validado==='cep'?'✓ região do CEP':'✓ bairro'):s.tipo==='vizinho'?'⚠️ '+((s.reg&&s.reg.bairro)||'vizinho'):s.tipo==='conferir'?'⚠️ "'+((s.reg&&s.reg.bairro)||'?')+'" · outra região':'geral'}</span>
+        <span class="forn-badge ${s.tipo==='compativel'?'compat':(s.tipo==='vizinho'||s.tipo==='conferir')?'vizinho':'geral'}">${s.tipo==='compativel'?((s.vezes>0?'✓ bairro · já atendeu '+s.vezes+'x':s.validado==='cep'?'✓ região do CEP':'✓ bairro')+(s.cepVezes>0?' · mesmo CEP':'')):s.tipo==='vizinho'?'⚠️ '+((s.reg&&s.reg.bairro)||'vizinho'):s.tipo==='conferir'?'⚠️ "'+((s.reg&&s.reg.bairro)||'?')+'" · outra região':'geral'}</span>
       </div>
       <div class="forn-preco">${precoLbl}</div>
     </div>
@@ -6038,7 +6065,7 @@ function renderNova() {
       <div id="nv_end_chips" style="display:none;padding:0 15px 10px"></div>
       <div class="form-field"><label>Rua e número *</label><input type="text" id="nv_rua" placeholder="Ex: Rua das Flores, 123"></div>
       <div class="form-field highlight"><label>Bairro *</label><input type="text" id="nv_bairro" placeholder="Digite para sugestão de fornecedor" oninput="buscarFornSugestao(this.value)"></div>
-      <div class="form-field"><label>Cidade</label><input type="text" id="nv_cidade" placeholder="São Paulo" value="São Paulo"></div>
+      <div class="form-field"><label>Cidade</label><input type="text" id="nv_cidade" placeholder="São Paulo" value="São Paulo" oninput="buscarFornSugestao(document.getElementById('nv_bairro')?.value||'')"></div>
     </div>
     <div id="forn-sug-wrap"></div>
     <div class="form-group">
@@ -6150,14 +6177,15 @@ function buscarFornSugestao(bairro) {
   if(!bairro||bairro.length<3){wrap.innerHTML='';return;}
   // Candidatos: fornecedores com o bairro cadastrado. Escolha: quem MAIS entregou no bairro;
   // empate ou sem histórico → menor custo (_cmpFornSug).
+  const cidadeNv = (document.getElementById('nv_cidade')?.value||'').trim();
   const cands = [];
   _forns.forEach(f=>{
     if(!f.regioes) return;
     let regioes = f.regioes;
     if(typeof regioes==='string'){ try{ regioes=JSON.parse(regioes); }catch(e){ return; } }
     const arr = Array.isArray(regioes)?regioes:[regioes];
-    const r = arr.find(r=>_bairroExato(r.bairro||r.regiao||'', bairro));
-    if(r) cands.push({f, preco:parseFloat(r.preco||0), preco_cli:parseFloat(r.preco_cli||0), vezes:_fornVezesBairro(f.id, bairro)});
+    const r = arr.find(r=>_bairroExato(r.bairro||r.regiao||'', bairro) && _regCidadeOk(f.id, r, cidadeNv));
+    if(r) cands.push({f, preco:parseFloat(r.preco||0), preco_cli:parseFloat(r.preco_cli||0), vezes:_fornVezesBairro(f.id, bairro, cidadeNv)});
   });
   cands.sort(_cmpFornSug);
   const melhor = cands[0];
