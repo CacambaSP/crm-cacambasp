@@ -7690,6 +7690,7 @@ function _recalcularCard(uid){
     _upd('fech_fx1_'+uid, novoTotal);
     _upd('fech_fx2_'+uid, novoTotal);
     _updTxt('fech_fx2_'+uid+'_label', 'R$15 × '+ordsAtivas.length+' ordens');
+    _fechAtualizaSemana(uid);
     _updTxt('fech_cnt_'+uid, ordsAtivas.length+' ordem(ns) selecionada(s)');
     const _elTopoRic = document.getElementById('fech_total_'+uid);
     if(_elTopoRic) _elTopoRic.textContent = 'R$ '+fmt(novoTotal);
@@ -7700,6 +7701,7 @@ function _recalcularCard(uid){
     _upd('fech_fx1_'+uid, novoTotal);
     _upd('fech_fx2_'+uid, novoTotal);
     _updTxt('fech_fx2_'+uid+'_label', 'R$40 × '+ordsAtivas.length+' ordens');
+    _fechAtualizaSemana(uid);
 
   } else if(bloco.modelo==='claudia'){
     const aposDesc = parseFloat(Math.max(novoLL - 1000 - anuncio, 0).toFixed(2));
@@ -7952,11 +7954,12 @@ async function calcularFechamento(){
           <div style="font-size:10px;color:var(--mut2)">${uid&&(_fechamentoAtual?.jaFechados||[]).includes(uid)?'comissão paga':'a receber'}</div>
         </div>
         ${uid ? ((_fechamentoAtual?.jaFechados||[]).includes(uid)
-          ? '<div style="display:flex;gap:6px;align-items:center;flex-shrink:0"><div style="background:var(--g2);color:var(--g);border:1px solid var(--g3);border-radius:var(--rad3);padding:6px 12px;font-size:12px;font-weight:700;white-space:nowrap">✅ Comissão paga</div><button class="btn btn-xs" style="color:var(--r);border-color:var(--r);font-size:10px;padding:4px 8px" onclick="desfazerFechamento(\''+uid+'\',\''+titulo+'\')" title="Desfazer">🔓 Desfazer</button></div>'
+          ? _fechBtnSemana(uid)+'<div style="display:flex;gap:6px;align-items:center;flex-shrink:0"><div style="background:var(--g2);color:var(--g);border:1px solid var(--g3);border-radius:var(--rad3);padding:6px 12px;font-size:12px;font-weight:700;white-space:nowrap">✅ Comissão paga</div><button class="btn btn-xs" style="color:var(--r);border-color:var(--r);font-size:10px;padding:4px 8px" onclick="desfazerFechamento(\''+uid+'\',\''+titulo+'\')" title="Desfazer">🔓 Desfazer</button></div>'
           : '<button class="btn btn-g btn-sm" onclick="salvarVendedor(\''+uid+'\')">💾 Salvar</button>') : ''}
         <span style="color:var(--mut2);font-size:11px;cursor:pointer" onclick="this.parentElement.nextElementSibling.style.display=this.parentElement.nextElementSibling.style.display==='none'?'block':'none'">▼</span>
       </div>
       <div style="display:block;padding:14px 16px">
+        ${uid&&(_fechamentoAtual?.jaFechados||[]).includes(uid)?_fechLinhaSemana(uid):''}
         ${linhas}
       </div>
     </div>`;
@@ -8067,12 +8070,15 @@ async function calcularFechamento(){
             }
             return '';
           })();
+          const _badgePago = ((_fechamentoAtual?.fechadosData?.[c.usuario_id]?.ordens_ids)||[]).includes(c.crm_id)
+            ? '<span style="font-size:10px;background:rgba(34,197,94,.12);color:#22c55e;border:1px solid rgba(34,197,94,.35);border-radius:4px;padding:1px 6px;margin-left:5px;white-space:nowrap">✅ Comissão já paga</span>'
+            : '';
           return `<tr id="fechrow_${c.id}" class="fechrow_uid_${uid}" style="border-top:1px solid var(--bor);opacity:${_opaco?'0.35':'1'};transition:opacity .15s">
             <td style="padding:6px 4px;text-align:center">
               <input type="checkbox" ${_marcado?'checked':''} id="fchk_${c.id}" onchange="_toggleOrdemFech('${c.id}','${uid}',${_isPago})" style="width:15px;height:15px;accent-color:var(--g);cursor:pointer">
             </td>
             <td style="padding:6px 8px">
-              <span style="font-weight:600">${c.logradouro||c.nome||'-'}${c.bairro?' · '+c.bairro:''}${_badgeMes}</span><br>
+              <span style="font-weight:600">${c.logradouro||c.nome||'-'}${c.bairro?' · '+c.bairro:''}${_badgeMes}${_badgePago}</span><br>
               <span style="font-size:10px;color:var(--mut2)">${c.crm_id||''} · ${_dataOrd} · ${_statusLabel}${c.nf_num?' · 🧾 NF':''}</span>
             </td>
             <td style="padding:6px 8px;text-align:right;color:var(--g);font-family:var(--mono)">R$ ${fmt(recVal)}</td>
@@ -8360,6 +8366,67 @@ async function calcularFechamento(){
     }
   } else {
     (_fechCardsEl||document.getElementById('fechResultado')).innerHTML = html;
+  }
+}
+
+// ── Pagamento semanal (vendedores com valor fixo por ordem: Gustavo, PC, Ricardo) ──
+// Continua UM fechamento por mês; cada "Pagar semana" soma as ordens novas ao fechamento do mês.
+const _FECH_FIXO = {gustavo:40, pc:40, ricardo:15};
+function _fechSemanal(uid){
+  const f = _fechamentoAtual; if(!f) return null;
+  const bloco = ['gustavo','pc','ricardo'].map(k=>f[k]).find(b=>b?.vendedor?.id===uid);
+  if(!bloco) return null;
+  const fixo = _FECH_FIXO[bloco.modelo]||0;
+  const reg = (f.fechadosData||{})[uid] || null;
+  const pagos = new Set(reg && Array.isArray(reg.ordens_ids) ? reg.ordens_ids : []);
+  const novas = _ordsAtivasFech(bloco.ordens).filter(({c})=>!pagos.has(c.crm_id));
+  const pagoValor = reg ? (parseFloat(reg.valor_vendedor)||0) : 0;
+  return { bloco, fixo, reg, pagos, novas, pagoValor, pagoQtd: pagos.size, faltaValor: novas.length*fixo };
+}
+function _fechLinhaSemana(uid){
+  const sm = _fechSemanal(uid);
+  if(!sm || !sm.reg) return '';
+  return `<div id="fech_sem_${uid}" style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;padding:7px 10px;margin-bottom:6px;border-radius:6px;background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.25);font-size:12px">${_fechTxtSemana(sm)}</div>`;
+}
+function _fechTxtSemana(sm){
+  return `<span>✅ Já pago no mês: <b style="font-family:var(--mono)">R$ ${fmt(sm.pagoValor)}</b> (${sm.pagoQtd} ordem${sm.pagoQtd===1?'':'s'})</span>`
+       + `<span>Falta pagar: <b style="font-family:var(--mono);color:${sm.faltaValor>0?'var(--acc)':'var(--mut2)'}">R$ ${fmt(sm.faltaValor)}</b> (${sm.novas.length} ordem${sm.novas.length===1?'':'s'})</span>`;
+}
+function _fechAtualizaSemana(uid){
+  const sm = _fechSemanal(uid); if(!sm || !sm.reg) return;
+  const el = document.getElementById('fech_sem_'+uid); if(el) el.innerHTML = _fechTxtSemana(sm);
+  const bt = document.getElementById('fech_sembtn_'+uid);
+  if(bt){ bt.style.display = sm.novas.length ? '' : 'none'; bt.textContent = '💾 Pagar semana · R$ '+fmt(sm.faltaValor); }
+}
+function _fechBtnSemana(uid){
+  const sm = _fechSemanal(uid);
+  if(!sm || !sm.reg) return '';
+  return `<button id="fech_sembtn_${uid}" class="btn btn-g btn-sm" style="${sm.novas.length?'':'display:none'}" onclick="salvarSemana('${uid}')">💾 Pagar semana · R$ ${fmt(sm.faltaValor)}</button>`;
+}
+async function salvarSemana(uid){
+  const sm = _fechSemanal(uid);
+  if(!sm || !sm.reg){ toast('Fechamento do mês não encontrado','warn'); return; }
+  if(!sm.novas.length){ toast('Nenhuma ordem nova marcada','warn'); return; }
+  const mes = _fechamentoAtual.mes+'-01';
+  const r = sm.reg;
+  const ids = [...sm.pagos, ...sm.novas.map(({c})=>c.crm_id).filter(Boolean)];
+  const reg = {
+    total_ordens: (parseInt(r.total_ordens)||sm.pagoQtd) + sm.novas.length,
+    valor_bruto: parseFloat(((parseFloat(r.valor_bruto)||0) + sm.novas.reduce((a,{c})=>a+(parseFloat(c.rec)||0),0)).toFixed(2)),
+    total_cst: parseFloat(((parseFloat(r.total_cst)||0) + sm.novas.reduce((a,{c})=>a+(parseFloat(c.cst)||0),0)).toFixed(2)),
+    ordens_ids: ids,
+    lucro_liquido: parseFloat((sm.pagoValor + sm.faltaValor).toFixed(2)),
+    valor_vendedor: parseFloat((sm.pagoValor + sm.faltaValor).toFixed(2)),
+    status: 'pago'
+  };
+  try{
+    reg.valor_vales = await _somaValesMes(uid, mes);
+    await api(`comissoes_fechamento?mes=eq.${mes}&usuario_id=eq.${uid}`,'PATCH',reg,tok());
+    await _vincularValesMes(uid, mes);
+    toast('✅ Semana paga — '+sm.bloco.vendedor.nome+' · R$ '+fmt(sm.faltaValor)+' ('+sm.novas.length+' ordens)','ok');
+    await calcularFechamento();
+  }catch(e){
+    toast('Erro ao salvar: '+e.message,'err');
   }
 }
 
