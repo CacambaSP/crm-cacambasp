@@ -6569,7 +6569,7 @@ async function duplicarOrdem(id) {
         grp_id: grpId,
         // Anexos, NF e dados do fornecedor pertencem à OS de origem — não copiar
         // (antes o PDF/link da NF da origem aparecia na duplicada: ex. NF 004 na LC20268242)
-        anexos: [], anexo_url: '', nf_link: null,
+        anexos: [], anexo_url: '', nf_link: null, nf_enviada_em: null, // "NF enviada" também é da OS de origem — senão a NF nova não aparece em NFs prontas
         forn_comprovante_url: '', forn_visualizado_em: null, forn_status: null,
         forn_previsao: null, forn_recusado_em: null, forn_followup_confirmado: false,
         cacamba_num: null,
