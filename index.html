@@ -7687,6 +7687,9 @@ function _recalcularCard(uid){
 
   if(bloco.modelo==='ricardo'){
     novoTotal = ordsAtivas.length * 15;
+    _upd('fech_fx1_'+uid, novoTotal);
+    _upd('fech_fx2_'+uid, novoTotal);
+    _updTxt('fech_fx2_'+uid+'_label', 'R$15 × '+ordsAtivas.length+' ordens');
     _updTxt('fech_cnt_'+uid, ordsAtivas.length+' ordem(ns) selecionada(s)');
     const _elTopoRic = document.getElementById('fech_total_'+uid);
     if(_elTopoRic) _elTopoRic.textContent = 'R$ '+fmt(novoTotal);
@@ -7752,7 +7755,7 @@ function _recalcularCard(uid){
   } else if(bloco.modelo==='douglas'){
     const ll60 = parseFloat((novoLL * 0.6).toFixed(2));
     // Taxa adm = TODAS as ordens marcadas de todos os vendedores
-    const _todosAtivos = [f.luciana, f.leticia, f.claudia, f.sandra, f.ricardo, f.douglas]
+    const _todosAtivos = [f.luciana, f.leticia, f.claudia, f.sandra, f.ricardo, f.gustavo, f.pc, f.douglas]
       .filter(b => b?.vendedor)
       .reduce((s, b) => s + _ativas(b).length, 0);
     const taxaAdm = parseFloat((_todosAtivos * (_taxaAdmin||10)).toFixed(2));
@@ -7796,7 +7799,7 @@ function _recalcularCard(uid){
     const dAtivas = _ativas(f.douglas);
     const dLL60   = parseFloat((dAtivas.reduce((s,{ll})=>s+ll,0)*0.6).toFixed(2));
     // Taxa adm = TODAS as ordens marcadas de todos os vendedores
-    const _todosAtvRC = [f.luciana,f.leticia,f.claudia,f.sandra,f.ricardo,f.douglas]
+    const _todosAtvRC = [f.luciana,f.leticia,f.claudia,f.sandra,f.ricardo,f.gustavo,f.pc,f.douglas]
       .filter(b=>b?.vendedor)
       .reduce((s,b)=>s+_ativas(b).length,0);
     const dTaxAdm = parseFloat((_todosAtvRC * (_taxaAdmin||10)).toFixed(2));
@@ -8136,7 +8139,7 @@ async function calcularFechamento(){
     const _douAtivas = _ordsAtivasFech(f.douglas.ordens);
     const _douLL60 = parseFloat((_douAtivas.reduce((s,{ll})=>s+ll,0)*0.6).toFixed(2));
     // Taxa adm = todas as ordens marcadas de todos os vendedores
-    const _todosAtivosIni = [f.luciana, f.leticia, f.claudia, f.sandra, f.ricardo, f.douglas]
+    const _todosAtivosIni = [f.luciana, f.leticia, f.claudia, f.sandra, f.ricardo, f.gustavo, f.pc, f.douglas]
       .filter(b => b?.vendedor)
       .reduce((s, b) => s + _ordsAtivasFech(b.ordens).length, 0);
     const _taxAdm = parseFloat((_todosAtivosIni * (_taxaAdmin||10)).toFixed(2));
@@ -8162,10 +8165,11 @@ async function calcularFechamento(){
 
   // RICARDO
   if(f.ricardo.vendedor){
-    const linhas = _linha('Ordens pagas',f.ricardo.ordens.length,'var(--txt)')
-      + _linha('R$15 × '+f.ricardo.ordens.length+' ordens',f.ricardo.totalVendedor,'var(--acc)')
+    const _ricAt = _ordsAtivasFech(f.ricardo.ordens).length, _ricUid = f.ricardo.vendedor.id;
+    const linhas = _linha('Ordens pagas',_ricAt*15,'var(--txt)','fech_fx1_'+_ricUid)
+      + _linha('R$15 × '+_ricAt+' ordens',_ricAt*15,'var(--acc)','fech_fx2_'+_ricUid)
       + _tabelaOrdens(f.ricardo.ordens, f.ricardo.vendedor?.id||'ric','ricardo');
-    html += _card('Ricardo','var(--cyan)','👨',f.ricardo.vendedor.email||'',f.ricardo.totalVendedor,linhas,'R$15 fixo por ordem',f.ricardo.vendedor.id);
+    html += _card('Ricardo','var(--cyan)','👨',f.ricardo.vendedor.email||'',_ricAt*15,linhas,'R$15 fixo por ordem',f.ricardo.vendedor.id);
   }
 
   // GUSTAVO
@@ -8238,7 +8242,7 @@ async function calcularFechamento(){
         const _dAtivas2 = _ordsAtivasFech(f.douglas.ordens);
         const _dLL602 = parseFloat((_dAtivas2.reduce((s,{ll})=>s+ll,0)*0.6).toFixed(2));
         // Taxa adm = todas as ordens marcadas de todos os vendedores
-        const _todosAtvM = [f.luciana,f.leticia,f.claudia,f.sandra,f.ricardo,f.douglas]
+        const _todosAtvM = [f.luciana,f.leticia,f.claudia,f.sandra,f.ricardo,f.gustavo,f.pc,f.douglas]
           .filter(b=>b?.vendedor)
           .reduce((s,b)=>s+_ordsAtivasFech(b.ordens).length,0);
         const _dTaxAdm2 = parseFloat((_todosAtvM*(_taxaAdmin||10)).toFixed(2));
@@ -8299,10 +8303,11 @@ async function calcularFechamento(){
       },
       [f.ricardo?.vendedor?.id||'_nul3']: () => {
         if(!f.ricardo.vendedor) return '';
-        const linhas = _linha('Ordens pagas',f.ricardo.ordens.length,'var(--txt)')
-          + _linha('R$15 × '+f.ricardo.ordens.length+' ordens',f.ricardo.totalVendedor,'var(--acc)')
+        const _ricAt = _ordsAtivasFech(f.ricardo.ordens).length, _ricUid = f.ricardo.vendedor.id;
+        const linhas = _linha('Ordens pagas',_ricAt*15,'var(--txt)','fech_fx1_'+_ricUid)
+          + _linha('R$15 × '+_ricAt+' ordens',_ricAt*15,'var(--acc)','fech_fx2_'+_ricUid)
           + _tabelaOrdens(f.ricardo.ordens, f.ricardo.vendedor?.id||'ric','ricardo');
-        return _card('Ricardo','var(--cyan)','👨',f.ricardo.vendedor.email||'',f.ricardo.totalVendedor,linhas,'R$15 fixo por ordem',f.ricardo.vendedor.id);
+        return _card('Ricardo','var(--cyan)','👨',f.ricardo.vendedor.email||'',_ricAt*15,linhas,'R$15 fixo por ordem',f.ricardo.vendedor.id);
       },
       [f.gustavo?.vendedor?.id||'_nul6']: () => {
         if(!f.gustavo?.vendedor) return '';
