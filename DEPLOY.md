@@ -72,7 +72,6 @@ busca a versão (SHA) mais recente do arquivo antes de editar:
 
 ## Campo "origem" das ordens (12/12/2026, branch `origem-pedido`)
 
-- A coluna `ordens.origem` (google, mapa, anuncio, site, indicacao, carteira, outro) guarda como o cliente nos achou.
-- `index.html` (pergunta "Como nos achou?" na ordem) e `cadastro.html` (origem='site') gravam essa coluna.
-- **Ordem obrigatória:** rodar `sql/2026-12-12-origem-do-pedido.sql` no Supabase ANTES do merge. Sem a coluna, salvar ordem falha.
-- Quem mexer no formulário de ordem ou no `_patchEdit` mantém o campo `origem`.
+- A coluna `ordens.origem` já existe no banco (criada em 12/12/2026 com o sim do Doug).
+- O Doug NÃO quer pergunta manual de origem na tela de ordem (seria um passo a mais para a equipe). Não adicionar.
+- Origem só automática: `cadastro.html` grava 'site' quando o pedido vem do formulário do site; proposta de gatilho em `sql/2026-12-12-origem-automatica.sql` marca 'carteira' quando o celular ou o CPF já tem ordem anterior (aguardando o sim do Doug).
