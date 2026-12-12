@@ -69,3 +69,10 @@ busca a versão (SHA) mais recente do arquivo antes de editar:
 - [ ] Expliquei em português simples o que vai mudar e o que isso afeta,
       antes de aplicar em produção?
 - [ ] Confirmei o deploy como `READY` no Vercel depois de publicar?
+
+## Campo "origem" das ordens (12/12/2026, branch `origem-pedido`)
+
+- A coluna `ordens.origem` (google, mapa, anuncio, site, indicacao, carteira, outro) guarda como o cliente nos achou.
+- `index.html` (pergunta "Como nos achou?" na ordem) e `cadastro.html` (origem='site') gravam essa coluna.
+- **Ordem obrigatória:** rodar `sql/2026-12-12-origem-do-pedido.sql` no Supabase ANTES do merge. Sem a coluna, salvar ordem falha.
+- Quem mexer no formulário de ordem ou no `_patchEdit` mantém o campo `origem`.
