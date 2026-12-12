@@ -74,4 +74,4 @@ busca a versão (SHA) mais recente do arquivo antes de editar:
 
 - A coluna `ordens.origem` já existe no banco (criada em 12/12/2026 com o sim do Doug).
 - O Doug NÃO quer pergunta manual de origem na tela de ordem (seria um passo a mais para a equipe). Não adicionar.
-- Origem só automática: `cadastro.html` grava 'site' quando o pedido vem do formulário do site; proposta de gatilho em `sql/2026-12-12-origem-automatica.sql` marca 'carteira' quando o celular ou o CPF já tem ordem anterior (aguardando o sim do Doug).
+- Decisão do Doug (12/12): só marcar 'carteira' automaticamente; sem origem 'site' e sem página. Proposta de gatilho em `sql/2026-12-12-origem-automatica.sql` marca 'carteira' quando o celular ou o CPF já tem ordem anterior (aguardando o sim do Doug).
