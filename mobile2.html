@@ -6349,6 +6349,7 @@ async function converterOrcamento(id) {
       await api(`ordens?id=eq.${id}`,'PATCH',{col:colInicial, crm_id:crmId, orc_convertido_em:now},tok());
     });
     o.col=colInicial; o.crm_id=novoCrmId; o.orc_convertido_em=now;
+    addLog(id,'Orçamento convertido em ordem','mobile: '+novoCrmId);
     toast('▶️ Ordem '+novoCrmId+' criada!','ok');
     pushContratar({...o, crm_id: novoCrmId});
     renderCurrentView();
@@ -6621,6 +6622,9 @@ async function arquivarOrdem(id) {
 }
 
 async function desarquivarOrdem(id) {
+  // Orçamento arquivado (ORC sem conversão): reabrir = perguntar se converte em pedido (ganha número LC)
+  const oD=_ordens.find(x=>x.id===id);
+  if(oD && (oD.crm_id||'').startsWith('ORC') && !oD.orc_convertido_em){ await converterOrcamento(id); return; }
   try {
     await api(`ordens?id=eq.${id}`,'PATCH',{col:'baixar'},tok());
     addLog(id,'Desarquivada','mobile: reaberta para baixar');

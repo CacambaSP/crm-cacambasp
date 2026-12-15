@@ -5888,6 +5888,8 @@ function closeDetail(){closeModal('detailModal');_detailId=null;}
 async function arquivarOrdem(id){
   const c=ordens.find(x=>x.id===id);if(!c)return;
   const arquivando=c.col!=='concluido';
+  // Orçamento arquivado (ORC sem conversão): reabrir = perguntar se converte em pedido (ganha número LC)
+  if(!arquivando && (c.crm_id||'').startsWith('ORC') && !c.orc_convertido_em){ if(_detailId===id)closeDetail(); return confirmarConverterOrc(id); }
   const avisoForn = arquivando && c.forn_id && !c.forn_pago
     ? `<div style="margin-top:10px;background:#fef3c7;border:1px solid #fde68a;border-radius:6px;padding:8px 10px;font-size:12px;color:#92400e">⚠️ <strong>Fornecedor ainda não foi pago!</strong><br>O custo de <strong>R$ ${fmt(parseFloat(c.cst||0))}</strong> ainda está pendente.</div>`
     : '';
