@@ -4434,6 +4434,7 @@ async function salvarOrdem(){
     const novaData=document.getElementById('o_data').value;
     const nfNumNova=document.getElementById('o_nf').value.trim();
     const recEdit=rec;
+    const oldRec=parseFloat(c.rec)||0;
 
     // Se a data mudou e essa ordem faz parte de um lote (grp_id), pergunta se aplica às gêmeas
     let irmasParaAtualizar=[];
@@ -4472,9 +4473,14 @@ async function salvarOrdem(){
         logradouro:c.logradouro,bairro:c.bairro,cidade:c.cidade,cep:c.cep,
         tipo:c.tipo,data:c.data,obs:c.obs,obra_ref:c.obra_ref,rec:c.rec,cst:c.cst,forn_id:c.forn_id,col:c.col,nf_num:c.nf_num
       };
-      if(c.pago && recEdit!==parseFloat(c.pago_valor||0)){
-        c.pago_valor=recEdit;
-        _patchEdit.pago_valor=recEdit;
+      // Valor pago só muda se o PREÇO da ordem foi alterado nesta edição.
+      // Antes, qualquer edição de ordem paga trocava o valor pago (ex.: R$ 650 com NF do extrato) pelo rec (R$ 610, sem NF).
+      // Agora: preço igual → valor pago intacto; preço mudou → valor pago acompanha a diferença (mantém o acréscimo de NF).
+      if(c.pago && Math.abs(recEdit-oldRec)>0.004){
+        const pvAnt=parseFloat(c.pago_valor);
+        const pvNovo=isNaN(pvAnt)?recEdit:Math.round((pvAnt+(recEdit-oldRec))*100)/100;
+        c.pago_valor=pvNovo;
+        _patchEdit.pago_valor=pvNovo;
       }
       await api('ordens?id=eq.'+c.id,'PATCH',_patchEdit,tok());
       setSyncDot('ok'); toast('✅ Ordem atualizada!');
