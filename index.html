@@ -2649,8 +2649,9 @@ async function _checarVersaoApp(){
 function startAutoRefresh(){
   if(_autoRefreshId) return;
   initServiceWorker().then(()=>_renderBtnNotif());
-  // Tenta Realtime primeiro, fallback para polling
-  _iniciarRealtime();
+  // Realtime desligado (dez/2026): a tabela ordens não está publicada no Realtime, então nunca chegava aviso,
+  // e o WebSocket ficava reconectando a cada ~30s o dia todo. O polling incremental abaixo já mantém a tela em dia.
+  // _iniciarRealtime();
   // Polling a cada 8s como fallback (e para sincronizar se realtime cair)
   _autoRefreshId=setInterval(_pollOrdens, 8000);
   // Checagem de versão nova a cada 5 min (leve: 1 linha só)
@@ -2660,7 +2661,7 @@ function startAutoRefresh(){
     _visHandlerAtivo=true;
     document.addEventListener('visibilitychange', ()=>{
       _pollPausado = document.hidden;
-      if(!document.hidden){ _pollOrdens(true); _checarVersaoApp(); } // ao voltar, sincroniza tudo e checa versão
+      if(!document.hidden){ _pollOrdens(); _checarVersaoApp(); } // ao voltar, busca só o que mudou (não a tabela inteira) e checa versão
     });
   }
   // Refresh de token a cada 45 min
@@ -2704,7 +2705,7 @@ function _iniciarRealtime(){
         }
         // Mudança na tabela ordens
         if(msg.event==='postgres_changes'||msg.payload?.data?.type==='INSERT'||msg.payload?.data?.type==='UPDATE'||msg.payload?.data?.type==='DELETE'){
-          await _pollOrdens(true); // força sync imediato
+          await _pollOrdens(); // sync incremental imediato (só o que mudou)
         }
       }catch(err){}
     };
@@ -2777,9 +2778,11 @@ async function _pollOrdens(forcar){
   try{
     setSyncDot('sync');
     const uid=_currentUser?.user?.id;
-    const agoraTs=new Date().toISOString();
-    // Resync completo: na primeira vez, quando forçado, ou a cada ~40 ciclos (~5min) como rede de segurança
-    const precisaFull = forcar || !_ultimoSyncEm || (_pollCiclos>0 && _pollCiclos%40===0);
+    // Margem de 2 min no ponto de partida: cobre diferença de relógio entre aparelho e servidor (repetir linha já vista é inofensivo)
+    const agoraTs=new Date(Date.now()-120000).toISOString();
+    // Resync completo: na primeira vez, quando forçado, ou a cada ~225 ciclos (~30min) como rede de segurança.
+    // Antes era ~5min e cada resync baixa TODAS as ordens (~4 MB) — era o maior gasto de tráfego do Supabase.
+    const precisaFull = forcar || !_ultimoSyncEm || (_pollCiclos>0 && _pollCiclos%225===0);
 
     if(precisaFull){
       const novos=isAdmin()
@@ -2803,7 +2806,10 @@ async function _pollOrdens(forcar){
     const alterados = await apiPaginado(filtroBase+'atualizado_em=gt.'+encodeURIComponent(_ultimoSyncEm)+'&order=atualizado_em.asc',tok());
     if(!alterados){setSyncDot('err');return;}
     _pollCiclos++; _ultimoSyncEm=agoraTs;
-    if(alterados.length===0){ setSyncDot('ok'); return; }
+    // Por causa da margem de 2 min, a mesma linha pode voltar; ignora o que já está igual na tela
+    const _atuaisInc=new Map(ordens.map(o=>[o.id,o.atualizado_em]));
+    const _difs=alterados.filter(o=>!_atuaisInc.has(o.id) || _atuaisInc.get(o.id)!==o.atualizado_em);
+    if(_difs.length===0){ setSyncDot('ok'); return; }
 
     checarNovasOrdens(alterados);
     const mapa=new Map(ordens.map(o=>[o.id,o]));
@@ -4576,12 +4582,13 @@ async function _salvarLimiteEChecarObra(obraRef, limiteInputForcado){
 async function openDetail(id){
   _detailId=id;
   track('detalhe_ordem');
-  // Refresh forçado para garantir dados atualizados
+  // Atualiza só esta ordem antes de abrir (antes baixava TODAS as ordens a cada clique — ~4 MB)
   try{
-    const novos = isAdmin()
-      ? await apiPaginado('ordens?order=criado_em.asc',tok())
-      : await apiPaginado('ordens?usuario_id=eq.'+(_currentUser?.user?.id)+'&order=criado_em.asc',tok());
-    if(novos) ordens=novos;
+    const linhas = await api('ordens?id=eq.'+encodeURIComponent(id),undefined,undefined,tok());
+    if(Array.isArray(linhas) && linhas[0]){
+      const ix = ordens.findIndex(x=>x.id===id);
+      if(ix>=0) ordens[ix]=linhas[0]; else ordens.push(linhas[0]);
+    }
   }catch(e){}
   const c=ordens.find(x=>x.id===id);if(!c)return;
   fillDetail(c);
