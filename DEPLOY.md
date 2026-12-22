@@ -74,5 +74,8 @@ busca a versão (SHA) mais recente do arquivo antes de editar:
 
 - A coluna `ordens.origem` já existe no banco (criada em 12/12/2026 com o sim do Doug).
 - O Doug NÃO quer pergunta manual de origem na tela de ordem (seria um passo a mais para a equipe). Não adicionar.
-- Decisão do Doug (12/12): só marcar 'carteira' automaticamente; sem origem 'site' e sem página. Proposta de gatilho em `sql/2026-12-12-origem-automatica.sql` marca 'carteira' quando o celular ou o CPF já tem ordem anterior (aguardando o sim do Doug).
-- 22/12/2026: gatilho corrigido (SECURITY DEFINER; a versão de 12/12 não marcava cliente de carteira vindo do formulário, por causa da RLS) e testado em banco separado, 8 casos. Ainda NÃO ligado: falta o sim do Doug.
+- Decisão do Doug (22/12/2026, substitui a de 12/12): marcar 'carteira' e 'site' automaticamente.
+- 'carteira': gatilho `ordens_origem_auto` (`sql/2026-12-12-origem-automatica.sql`), quando o celular ou o CPF/CNPJ já tem ordem de um dia anterior. Tem prioridade sobre 'site'.
+- 'site': o `cadastro.html` manda quando o link traz `?origem=` ou é o link do site Padrão Caçamba.
+- O gatilho é SECURITY DEFINER porque o formulário grava sem login e a RLS não deixa ler as ordens. Para desligar: `drop trigger if exists ordens_origem_auto on public.ordens;`
+- As ordens antigas ainda NÃO foram marcadas (`sql/2026-12-22-origem-ordens-antigas.sql`).

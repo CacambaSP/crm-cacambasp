@@ -570,6 +570,8 @@ async function enviarCadastro(){
         forn_id: null,
         forn_pago: false, forn_pago_em: null, forn_pago_valor: null,
         grp_id: grpIdLote,
+        // 'site' = veio de um link do site; se já for cliente, o banco troca para 'carteira'
+        origem: (SITE_ORIGEM || VEND_UID === VEND_UID_ADS_PADRAO) ? 'site' : null,
         nf_num: _cadTemNF ? '000' : '',
         nf_taxa: _cadTemNF ? 11 : 0,
         usuario_id: VEND_UID,
