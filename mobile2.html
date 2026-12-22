@@ -2855,14 +2855,16 @@ async function loadApp() {
     };
     setTimeout(_hideLoad, 300);
     // Marca o ponto de partida da sincronização incremental
-    _ultimoSyncEmMob = new Date().toISOString();
+    _ultimoSyncEmMob = new Date(Date.now()-120000).toISOString(); // margem de 2 min (relógio do celular)
     // Auto-refresh a cada 5s — busca só o que mudou (não a tabela inteira), com resync completo a cada ~5min por segurança
     _autoId = setInterval(async()=>{
       if(_pollPausadoMob) return;
       try{
         setSyncDot('loading');
-        const agoraTs = new Date().toISOString();
-        const precisaFull = !_ultimoSyncEmMob || (_pollCiclosMob>0 && _pollCiclosMob%60===0);
+        // Margem de 2 min: cobre diferença de relógio entre celular e servidor (repetir linha já vista é inofensivo)
+        const agoraTs = new Date(Date.now()-120000).toISOString();
+        // Resync completo só a cada ~360 ciclos (~30min); antes era ~5min e cada um baixava TODAS as ordens (~4 MB)
+        const precisaFull = !_ultimoSyncEmMob || (_pollCiclosMob>0 && _pollCiclosMob%360===0);
         if(precisaFull){
           const novo = isAdmin()
             ? await apiPaginado('ordens?order=criado_em.desc',tok())
@@ -2873,7 +2875,9 @@ async function loadApp() {
           const filtroBase = isAdmin() ? 'ordens?' : 'ordens?usuario_id=eq.'+uid()+'&';
           const alterados = await apiPaginado(filtroBase+'atualizado_em=gt.'+encodeURIComponent(_ultimoSyncEmMob)+'&order=atualizado_em.asc',tok());
           _pollCiclosMob++; _ultimoSyncEmMob=agoraTs;
-          if(alterados && alterados.length>0){
+          // Por causa da margem de 2 min, a mesma linha pode voltar; só redesenha se algo mudou de fato
+          const _difsMob = (alterados||[]).filter(o=>{ const a=_ordens.find(x=>x.id===o.id); return !a || a.atualizado_em!==o.atualizado_em; });
+          if(_difsMob.length>0){
             const mapa = new Map(_ordens.map(o=>[o.id,o]));
             alterados.forEach(o=>mapa.set(o.id,o));
             _ordens = Array.from(mapa.values());
@@ -2894,7 +2898,7 @@ async function loadApp() {
       _visHandlerAtivoMob = true;
       document.addEventListener('visibilitychange', ()=>{
         _pollPausadoMob = document.hidden;
-        if(!document.hidden){ _ultimoSyncEmMob=null; _checarVersaoAppMob(); } // força resync e checa versão ao voltar
+        if(!document.hidden){ _checarVersaoAppMob(); } // ao voltar, o polling segue incremental (só o que mudou) e checa versão
       });
     }
   } catch(e) {
@@ -6349,6 +6353,7 @@ async function converterOrcamento(id) {
       await api(`ordens?id=eq.${id}`,'PATCH',{col:colInicial, crm_id:crmId, orc_convertido_em:now},tok());
     });
     o.col=colInicial; o.crm_id=novoCrmId; o.orc_convertido_em=now;
+    addLog(id,'Orçamento convertido em ordem','mobile: '+novoCrmId);
     toast('▶️ Ordem '+novoCrmId+' criada!','ok');
     pushContratar({...o, crm_id: novoCrmId});
     renderCurrentView();
@@ -6621,6 +6626,9 @@ async function arquivarOrdem(id) {
 }
 
 async function desarquivarOrdem(id) {
+  // Orçamento arquivado (ORC sem conversão): reabrir = perguntar se converte em pedido (ganha número LC)
+  const oD=_ordens.find(x=>x.id===id);
+  if(oD && (oD.crm_id||'').startsWith('ORC') && !oD.orc_convertido_em){ await converterOrcamento(id); return; }
   try {
     await api(`ordens?id=eq.${id}`,'PATCH',{col:'baixar'},tok());
     addLog(id,'Desarquivada','mobile: reaberta para baixar');
