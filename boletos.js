@@ -242,10 +242,25 @@ const PROMPT_USUARIO = 'Leia este documento e devolva exatamente este JSON (use 
   '"cnpj_beneficiario":"só números ou null","pagador":"nome do pagador ou null",' +
   '"descricao":"descrição curta da cobrança, ex: Energia out/2026, DAS competência 10/2026",' +
   '"categoria":"uma destas: ' + CATEGORIAS.join(', ') + '",' +
-  '"valor":número em reais (ex 189.9),"vencimento":"AAAA-MM-DD",' +
+  '"valor":número em reais (ex 189.9; se houver desconto, o valor CHEIO do documento, sem o desconto),"vencimento":"AAAA-MM-DD",' +
+  '"valor_com_desconto":número em reais quando o próprio boleto disser que cobra MENOS para quem paga até uma data (ex: Até o dia 10/03/2027, cobrar R$ 900,00; desconto de R$ 50,00 até o vencimento), já com o desconto descontado; se houver mais de uma data de desconto, use a última; NUNCA use pagamento mínimo, parcelamento, multa ou juros; senão null,' +
+  '"desconto_ate":"AAAA-MM-DD, último dia desse desconto, ou null",' +
   '"linha_digitavel":"a linha digitável completa, só números (47 ou 48 dígitos), copiada com máximo cuidado dígito por dígito",' +
   '"pix_copia_cola":"o código Pix copia e cola completo (começa com 000201) ou null",' +
   '"observacoes":"multa/juros/desconto ou algo importante, ou null"}';
+
+/** Desconto para pagar até uma data, lido pela IA. Só vale se fizer sentido; na dúvida fica o valor cheio. */
+function acharDesconto(d){
+  const a = analisarLinha(d.linha_digitavel), cheio = (a.ok && a.valor) || Number(d.valor) || 0;
+  const v = Math.round((Number(d.valor_com_desconto) || 0) * 100) / 100;
+  if (!cheio || !(v > 0) || v > cheio - 0.01) return null;
+  const venc = (a.ok && a.vencimento) || d.vencimento || null;
+  const ate = /^\d{4}-\d{2}-\d{2}$/.test(d.desconto_ate || '') ? d.desconto_ate : venc;
+  if (v < cheio * 0.5) return { recusado: 'A IA leu um valor com desconto de ' + brl(v) + ', baixo demais perto do cheio (' + brl(cheio) + '). Deixei o cheio: confira no boleto.' };
+  if (!ate) return { recusado: 'O boleto parece ter desconto (' + brl(v) + '), mas não achei até que dia vale. Deixei o valor cheio: confira no boleto.' };
+  if (ate < hoje()) return { recusado: 'O desconto (' + brl(v) + ') valia até ' + dtBR(ate) + ' e já passou. Deixei o valor cheio.' };
+  return { valor: v, cheio, ate, antes: !!(venc && ate < venc) };
+}
 
 async function lerComIA(file){
   let blob = file, tipo = file.type || '';
@@ -268,7 +283,7 @@ async function lerComIA(file){
   }
   const res = await fetch('/api/chat', {
     method: 'POST', headers: {'Content-Type':'application/json'},
-    body: JSON.stringify({ system: PROMPT_SISTEMA, max_tokens: 1500, messages: [{ role: 'user', content: [...blocos, { type: 'text', text: PROMPT_USUARIO }] }] })
+    body: JSON.stringify({ system: PROMPT_SISTEMA, max_tokens: 4000, messages: [{ role: 'user', content: [...blocos, { type: 'text', text: PROMPT_USUARIO }] }] })
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || data.error) throw new Error('A IA não conseguiu ler: ' + (data.error?.message || data.error || res.status));
@@ -540,12 +555,13 @@ async function arquivoEscolhido(inp){
       releitura = await consertarLinha(_arquivoAtual, soDig(d.linha_digitavel), d.valor, prog);
       d.linha_digitavel = releitura.linha;
     }
+    const desc = acharDesconto(d), comDesc = desc && desc.valor ? desc : null;
     formulario({
-      beneficiario: d.beneficiario || '', cnpj: soDig(d.cnpj_beneficiario) || '', descricao: d.descricao || '',
+      beneficiario: d.beneficiario || '', cnpj: soDig(d.cnpj_beneficiario) || '', descricao: (d.descricao || '') + (comDesc ? ' (valor cheio no boleto: ' + brl(comDesc.cheio) + ', desconto até ' + dtBR(comDesc.ate) + ')' : ''),
       categoria: CATEGORIAS.includes(d.categoria) ? d.categoria : 'Outros', centro_custo: ST.centro === 'casa' ? 'casa' : 'empresa',
-      valor: d.valor != null ? Number(d.valor) : '', vencimento: /^\d{4}-\d{2}-\d{2}$/.test(d.vencimento || '') ? d.vencimento : '',
-      linha_digitavel: soDig(d.linha_digitavel), pix_copia_cola: (d.pix_copia_cola || '').trim(), observacoes: d.observacoes || ''
-    }, { ia: d, titulo: '🤖 Lido pela IA — confira antes de salvar', releitura });
+      valor: comDesc ? comDesc.valor : (d.valor != null ? Number(d.valor) : ''), vencimento: /^\d{4}-\d{2}-\d{2}$/.test(d.vencimento || '') ? d.vencimento : '',
+      linha_digitavel: soDig(d.linha_digitavel), pix_copia_cola: (d.pix_copia_cola || '').trim(), observacoes: [desc && desc.recusado, d.observacoes].filter(Boolean).join(' · ')
+    }, { ia: d, desconto: comDesc, titulo: '🤖 Lido pela IA — confira antes de salvar', releitura });
   } catch(e) {
     _arquivoAtual = null;
     abrirModal('<h3>Não deu para ler</h3><div class="bol-msg err">' + esc(e.message) + '</div><div style="font-size:13px;color:var(--mut2)">Você pode tentar outra foto (mais nítida, só o boleto) ou digitar os dados.</div>'
@@ -584,6 +600,7 @@ function formulario(v, o){
   abrirModal(h);
   ST._ia = o.ia || null;
   ST._releitura = o.releitura || null;
+  ST._desconto = o.desconto || null;
   ST._linhaSalva = o.id ? soDig(v.linha_digitavel) : '';   // conta já salva: o valor dela manda (pode ter desconto)
   checar(true);
 }
@@ -607,6 +624,8 @@ function checar(primeira){
   const linha = document.getElementById('bf_linha').value, pix = document.getElementById('bf_pix').value;
   const elV = document.getElementById('bf_valor'), elD = document.getElementById('bf_venc');
   if (primeira && ST._releitura) { msgs.push(msgReleitura(ST._releitura)); ST._releitura = null; }
+  const dsc = ST._desconto, usaDsc = !!dsc && Math.abs(parseFloat(elV.value) - dsc.valor) < 0.01;
+  if (usaDsc) msgs.push([dsc.antes ? 'warn' : 'ok', '💡 Usei o valor com desconto: ' + brl(dsc.valor) + ', para pagar até ' + dtBR(dsc.ate) + (dsc.antes ? ', que é ANTES do vencimento' : '') + '. Depois disso o boleto é ' + brl(dsc.cheio) + '. Confira no boleto.']);
   if (soDig(linha)) {
     const a = analisarLinha(linha);
     if (!a.ok) msgs.push(['err', '❌ ' + a.erro + ' Confira com o papel antes de pagar.'
@@ -616,6 +635,7 @@ function checar(primeira){
       if (a.valor) {
         const atual = parseFloat(elV.value);
         if (!atual) elV.value = a.valor.toFixed(2);
+        else if (usaDsc && Math.abs(a.valor - dsc.cheio) < 0.01) { /* valor com desconto lido do boleto: mantém */ }
         else if (Math.abs(atual - a.valor) > 0.009 && ST._linhaSalva && soDig(linha) === ST._linhaSalva) msgs.push(['ok', '💡 O valor cheio no boleto é ' + brl(a.valor) + '. Mantive ' + brl(atual) + ' (desconto ou ajuste).']);
         else if (Math.abs(atual - a.valor) > 0.009) { msgs.push(['warn', '⚠️ Pela linha digitável o valor é ' + brl(a.valor) + ' (estava ' + brl(atual) + '). Corrigi.']); elV.value = a.valor.toFixed(2); }
       }
