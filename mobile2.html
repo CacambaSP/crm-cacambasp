@@ -5285,7 +5285,10 @@ function renderFinanceiro() {
     });
   }
   const _bolDono = window.Boletos && Boletos.ehDono();
-  document.getElementById('finContent').innerHTML = (_bolDono ? '<div id="boletosHostMob" style="padding:12px 14px 0"></div>' : '') + h;
+  // Minha conta (conta corrente do Douglas) — abre a tela do CRM completo, só para ele
+  const _souDouglas = (typeof _perfil!=='undefined' && _perfil && _modeloComMob(_perfil)==='douglas');
+  const _btnConta = _souDouglas ? `<div style="padding:12px 14px 0"><button onclick="window.open('/?tela=minhaconta','_blank')" style="width:100%;padding:12px;border-radius:12px;border:1px solid var(--bor);background:var(--card);color:var(--txt);font-family:inherit;font-size:14px;font-weight:700;display:flex;align-items:center;justify-content:space-between;cursor:pointer"><span>👤 Minha conta</span><span style="font-size:12px;color:var(--mut2);font-weight:500">saldo e saídas ›</span></button></div>` : '';
+  document.getElementById('finContent').innerHTML = _btnConta + (_bolDono ? '<div id="boletosHostMob" style="padding:12px 14px 0"></div>' : '') + h;
   if(_bolDono) Boletos.render('boletosHostMob');
 }
 

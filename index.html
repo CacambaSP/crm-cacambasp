@@ -2603,6 +2603,12 @@ async function loadApp(){
     }
     setLoadProg(90,'Inicializando...');
     initUI();
+    // Link direto do celular: /?tela=minhaconta abre Comissões → Minha conta (só o Douglas)
+    try{
+      if(new URLSearchParams(location.search).get('tela')==='minhaconta' && _ehDonoCaixa()){
+        setView('comissoes'); setComTab('conta'); if(typeof _comMobTabAtivo==='function') _comMobTabAtivo('conta');
+      }
+    }catch(e){ console.warn('minhaconta link',e); }
     setLoadProg(100,'');
     setTimeout(()=>{
       document.getElementById('loadScreen').classList.add('out');
