@@ -978,6 +978,7 @@ input[type=checkbox]:checked::after{
             <button style="flex:1;padding:7px 4px;font-size:11px;font-weight:600;background:none;color:var(--mut2);border:none;border-left:1px solid var(--bor);cursor:pointer;font-family:var(--font)" id="comMobTab_vales" onclick="setComTab('vales');_comMobTabAtivo('vales')">💵 Vales</button>
             <button style="flex:1;padding:7px 4px;font-size:11px;font-weight:600;background:none;color:var(--mut2);border:none;border-left:1px solid var(--bor);cursor:pointer;font-family:var(--font)" id="comMobTab_config" onclick="setComTab('config');_comMobTabAtivo('config')">⚙️ Modelos</button>
             <button style="flex:1;padding:7px 4px;font-size:11px;font-weight:600;background:none;color:var(--mut2);border:none;border-left:1px solid var(--bor);cursor:pointer;font-family:var(--font);display:none" id="comMobTab_caixa" onclick="setComTab('caixa');_comMobTabAtivo('caixa')">🏦 Caixa</button>
+            <button style="flex:1;padding:7px 4px;font-size:11px;font-weight:600;background:none;color:var(--mut2);border:none;border-left:1px solid var(--bor);cursor:pointer;font-family:var(--font);display:none" id="comMobTab_conta" onclick="setComTab('conta');_comMobTabAtivo('conta')">👤 Conta</button>
           </div>
           <!-- Tabs desktop -->
           <div style="display:flex;gap:6px;margin-bottom:20px;border-bottom:1px solid var(--bor);padding-bottom:12px" id="comTabsDesk">
@@ -986,6 +987,7 @@ input[type=checkbox]:checked::after{
             <button class="btn btn-sm" id="comTab_vales" onclick="setComTab('vales')">Vales</button>
             <button class="btn btn-sm" id="comTab_config" onclick="setComTab('config')">&#9881;&#65039; Modelos</button>
             <button class="btn btn-sm" id="comTab_caixa" style="display:none" onclick="setComTab('caixa')">&#127974; Caixa</button>
+            <button class="btn btn-sm" id="comTab_conta" style="display:none" onclick="setComTab('conta')">&#128100; Minha conta</button>
           </div>
           <!-- Fechamento -->
           <div id="comissaoFechamento"></div>
@@ -995,6 +997,8 @@ input[type=checkbox]:checked::after{
           <div id="comissaoVales" style="display:none"></div>
           <!-- Caixa da empresa (só Douglas) -->
           <div id="comissaoCaixa" style="display:none"></div>
+          <!-- Minha conta (conta corrente do Douglas, só ele) -->
+          <div id="comissaoConta" style="display:none"></div>
           <!-- Config / Modelos -->
           <div id="comissaoConfig" style="display:none">
             <div style="background:var(--sur);border:1px solid var(--bor);border-radius:var(--rad2);padding:16px;margin-bottom:20px">
@@ -7408,7 +7412,7 @@ function _calcFechamento(ordens_mes, anuncioClaudia, anuncioSandra){
 // ══════════════════════════════════════════════════════════════
 
 function _comMobTabAtivo(tab){
-  ['fechamento','hist','vales','config','caixa'].forEach(t=>{
+  ['fechamento','hist','vales','config','caixa','conta'].forEach(t=>{
     const b=document.getElementById('comMobTab_'+t);
     if(b){b.style.background=t===tab?'var(--acc2)':'none';b.style.color=t===tab?'var(--acc)':'var(--mut2)';}
   });
@@ -7503,6 +7507,75 @@ async function _renderCaixa(){
   el.innerHTML=h;
   if(window.Boletos) Boletos.render('boletosHost',{aoMudar:_renderCaixa});
 }
+// ══════════════════════════════════════════════════════════════
+// MINHA CONTA — conta corrente do Douglas (só ele vê), a partir de 01/01/2027
+//   Entra: o ganho de cada mês (prévia diária pelas ordens já pagas; no fim do mês, o fechamento salvo substitui)
+//   Sai:   contas "casa" pagas em Boletos + vales dele lançados na aba Vales
+// ══════════════════════════════════════════════════════════════
+async function _renderMinhaConta(){
+  const el=document.getElementById('comissaoConta'); if(!el) return;
+  if(!_ehDonoCaixa()){ el.innerHTML='<div style="padding:30px;text-align:center;color:var(--mut2)">Acesso restrito.</div>'; return; }
+  el.innerHTML='<div style="padding:20px;color:var(--mut2);text-align:center">⏳ Carregando...</div>';
+  const r2=v=>Math.round((v||0)*100)/100;
+  const dt=d=>d?String(d).slice(8,10)+'/'+String(d).slice(5,7)+'/'+String(d).slice(0,4):'—';
+  const meuId=_currentUser?.user?.id;
+  const ini=_CONTA_INICIO, hojeD=new Date();
+  const mesAtual=hojeD.getFullYear()+'-'+String(hojeD.getMonth()+1).padStart(2,'0')+'-01';
+  const aviso='<div style="font-size:12px;color:var(--mut2);margin-bottom:12px">🔒 Só você vê esta conta. <b>Entra</b> o seu ganho de cada mês: durante o mês é uma prévia que cresce a cada ordem paga (conciliação); quando você salva o fechamento, o valor do fechamento substitui a prévia. <b>Sai</b> toda conta marcada como 🏠 Casa paga em Boletos e todo vale seu lançado na aba Vales. Começa do zero em 01/01/2027.</div>';
+  if(mesAtual<ini){ el.innerHTML=aviso+'<div style="padding:24px;text-align:center;color:var(--mut2);border:1px dashed var(--bor);border-radius:var(--rad2)">A sua conta começa em <b>01/01/2027</b>. A partir desse dia, os ganhos e as saídas aparecem aqui sozinhos.</div>'; return; }
+  // meses de 01/2027 até o mês atual
+  const meses=[]; { let [a,m]=ini.split('-').map(Number); const [aF,mF]=mesAtual.split('-').map(Number);
+    while(a<aF||(a===aF&&m<=mF)){ meses.push(a+'-'+String(m).padStart(2,'0')+'-01'); m++; if(m>12){m=1;a++;} } }
+  let fechs=[], casas=[], vales=[];
+  try{
+    [fechs,casas,vales]=await Promise.all([
+      api(`comissoes_fechamento?usuario_id=eq.${meuId}&mes=gte.${ini}&select=mes,valor_vendedor,status,criado_em`,undefined,undefined,tok()),
+      api(`contas_pagar?centro_custo=eq.casa&status=eq.pago&data_pagamento=gte.${ini}&select=id,beneficiario,descricao,valor,data_pagamento&order=data_pagamento.asc`,undefined,undefined,tok()),
+      api(`vales?usuario_id=eq.${meuId}&data=gte.${ini}&select=id,valor,data,obs&order=data.asc`,undefined,undefined,tok())
+    ]);
+  }catch(e){ el.innerHTML='<div style="padding:20px;color:var(--r)">Erro ao carregar a conta: '+_escV(e.message)+'</div>'; return; }
+  fechs=fechs||[]; casas=casas||[]; vales=vales||[];
+  const porMes={};
+  for(const m of meses){
+    const f=fechs.find(x=>String(x.mes).slice(0,10)===m);
+    let ganho, fonte;
+    if(f){ ganho=r2(parseFloat(f.valor_vendedor)||0); fonte='fechamento'; }
+    else { const [a,mm]=m.split('-').map(Number); ganho=r2(await _ganhoDouglasMes(a,mm)); fonte='previa'; }
+    const cs=casas.filter(c=>String(c.data_pagamento).slice(0,7)===m.slice(0,7));
+    const vs=vales.filter(v=>String(v.data).slice(0,7)===m.slice(0,7));
+    porMes[m]={ganho,fonte,cs,vs,casa:r2(cs.reduce((s,c)=>s+(parseFloat(c.valor)||0),0)),vale:r2(vs.reduce((s,v)=>s+(parseFloat(v.valor)||0),0))};
+  }
+  const totG=r2(meses.reduce((s,m)=>s+porMes[m].ganho,0));
+  const totS=r2(meses.reduce((s,m)=>s+porMes[m].casa+porMes[m].vale,0));
+  const saldo=r2(totG-totS);
+  const card=(l,v,c,sub)=>'<div style="flex:1;min-width:150px;background:var(--card);border:1px solid var(--bor);border-radius:var(--rad2);padding:12px 14px"><div style="font-size:11px;color:var(--mut2);text-transform:uppercase;letter-spacing:.4px">'+l+'</div><div style="font-size:20px;font-weight:800;font-family:var(--mono);color:'+c+'">R$ '+fmt(v)+'</div>'+(sub?'<div style="font-size:10px;color:var(--mut2)">'+sub+'</div>':'')+'</div>';
+  let h=aviso;
+  h+='<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px">'
+    +card(saldo>=0?'Saldo · pode tirar':'Saldo · tirou a mais',saldo,saldo>=0?'var(--g)':'var(--r)','desde 01/01/2027')
+    +card('Ganhos',totG,'var(--g)',porMes[mesAtual]&&porMes[mesAtual].fonte==='previa'?'mês atual em prévia':'')
+    +card('Saídas',totS,'var(--r)','casa + vales')+'</div>';
+  // resumo por mês
+  let acum=0;
+  const linhasMes=meses.map(m=>{ const o=porMes[m]; const res=r2(o.ganho-o.casa-o.vale); acum=r2(acum+res); return {m,o,res,acum}; });
+  h+='<div style="font-size:11px;font-weight:700;color:var(--mut2);text-transform:uppercase;letter-spacing:.5px;margin:4px 0 8px">Resumo por mês</div><div style="overflow-x:auto;margin-bottom:16px"><table style="width:100%;border-collapse:collapse;font-size:12px">'
+    +'<thead><tr style="color:var(--mut2)"><th style="text-align:left;padding:6px">Mês</th><th style="text-align:right;padding:6px">Ganho</th><th style="text-align:right;padding:6px">🏠 Contas da casa</th><th style="text-align:right;padding:6px">Vales</th><th style="text-align:right;padding:6px">Resultado</th><th style="text-align:right;padding:6px">Saldo</th></tr></thead><tbody>'
+    +linhasMes.slice().reverse().map(({m,o,res,acum})=>'<tr style="border-top:1px solid var(--bor)"><td style="padding:6px;white-space:nowrap">'+MESES[Number(m.slice(5,7))-1]+' '+m.slice(0,4)+'</td>'
+      +'<td style="padding:6px;text-align:right;font-family:var(--mono);color:var(--g)">R$ '+fmt(o.ganho)+'<div style="font-size:9px;color:var(--mut2);font-family:var(--font)">'+(o.fonte==='fechamento'?'✅ fechamento salvo':'⏳ prévia · ordens já pagas')+'</div></td>'
+      +'<td style="padding:6px;text-align:right;font-family:var(--mono);color:var(--r)">'+(o.casa?'R$ '+fmt(o.casa):'—')+'</td>'
+      +'<td style="padding:6px;text-align:right;font-family:var(--mono);color:var(--r)">'+(o.vale?'R$ '+fmt(o.vale):'—')+'</td>'
+      +'<td style="padding:6px;text-align:right;font-family:var(--mono);font-weight:700;color:'+(res>=0?'var(--g)':'var(--r)')+'">R$ '+fmt(res)+'</td>'
+      +'<td style="padding:6px;text-align:right;font-family:var(--mono);font-weight:700">R$ '+fmt(acum)+'</td></tr>').join('')
+    +'</tbody></table></div>';
+  // extrato das saídas
+  const saidas=[...casas.map(c=>({d:c.data_pagamento,t:'🏠 '+(c.beneficiario||c.descricao||'Conta da casa'),o:'Conta da casa',v:parseFloat(c.valor)||0})),
+                ...vales.map(v=>({d:v.data,t:'💵 '+(v.obs||'Vale'),o:'Vale',v:parseFloat(v.valor)||0}))].sort((a,b)=>String(b.d).localeCompare(String(a.d)));
+  h+='<div style="font-size:11px;font-weight:700;color:var(--mut2);text-transform:uppercase;letter-spacing:.5px;margin:4px 0 8px">Saídas</div>';
+  if(!saidas.length) h+='<div style="padding:24px;text-align:center;color:var(--mut2);border:1px dashed var(--bor);border-radius:var(--rad2)">Nenhuma saída desde 01/01/2027.</div>';
+  else h+='<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr style="color:var(--mut2)"><th style="text-align:left;padding:6px">Data</th><th style="text-align:left;padding:6px">Descrição</th><th style="text-align:left;padding:6px">Origem</th><th style="text-align:right;padding:6px">Valor</th></tr></thead><tbody>'
+    +saidas.map(x=>'<tr style="border-top:1px solid var(--bor)"><td style="padding:6px;white-space:nowrap">'+dt(x.d)+'</td><td style="padding:6px">'+_escV(x.t)+'</td><td style="padding:6px;color:var(--mut2)">'+x.o+'</td><td style="padding:6px;text-align:right;font-family:var(--mono);color:var(--r);white-space:nowrap">− R$ '+fmt(x.v)+'</td></tr>').join('')
+    +'</tbody></table></div>';
+  el.innerHTML=h;
+}
 async function caixaLancar(){
   if(!_ehDonoCaixa()) return;
   const tipo=document.getElementById('cx_tipo')?.value, data=document.getElementById('cx_data')?.value;
@@ -7526,6 +7599,7 @@ function renderComissaoView(){
   _carregarComissoes();
   const _dono=_ehDonoCaixa(), _contas=!_dono&&!!(window.Boletos&&Boletos.ehDono());
   ['comTab_caixa','comMobTab_caixa'].forEach(id=>{ const b=document.getElementById(id); if(b){ b.style.display=(_dono||_contas)?'':'none'; if(_contas) b.innerHTML='📄 Contas'; } });
+  ['comTab_conta','comMobTab_conta'].forEach(id=>{ const b=document.getElementById(id); if(b) b.style.display=_dono?'':'none'; });
   setComTab('fechamento');
   // Resumo mobile
   if(window.innerWidth<=700){
@@ -7547,7 +7621,8 @@ function renderComissaoView(){
 
 function setComTab(tab){
   if(tab==='caixa'&&!_ehDonoCaixa()&&!(window.Boletos&&Boletos.ehDono())) tab='fechamento';
-  ['fechamento','hist','vales','config','caixa'].forEach(t=>{
+  if(tab==='conta'&&!_ehDonoCaixa()) tab='fechamento';
+  ['fechamento','hist','vales','config','caixa','conta'].forEach(t=>{
     const btn = document.getElementById('comTab_'+t);
     if(btn) btn.className='btn btn-sm'+(tab===t?' btn-acc':'');
   });
@@ -7556,7 +7631,9 @@ function setComTab(tab){
   const _elVales = document.getElementById('comissaoVales'); if(_elVales) _elVales.style.display = tab==='vales'?'':'none';
   document.getElementById('comissaoConfig').style.display     = tab==='config'?'':'none';
   const _elCaixa = document.getElementById('comissaoCaixa'); if(_elCaixa) _elCaixa.style.display = tab==='caixa'?'':'none';
+  const _elConta = document.getElementById('comissaoConta'); if(_elConta) _elConta.style.display = tab==='conta'?'':'none';
   if(tab==='caixa')      _renderCaixa();
+  if(tab==='conta')      _renderMinhaConta();
   if(tab==='fechamento') _renderFechamento();
   if(tab==='hist')       _renderHistComissao();
   if(tab==='vales')      _renderValesComissao();
@@ -9057,14 +9134,22 @@ async function copiarLinkComissao(token, nome){
   }
 }
 
+// Vales do Douglas a partir de 01/2027 saem na "Minha conta" — não abatem no fechamento dele
+const _CONTA_INICIO='2027-01-01';
+function _valesAbatemFech(uid, mes){
+  const u=usuarios.find(x=>x.id===uid);
+  return !(_modeloComissao(u)==='douglas' && String(mes)>=_CONTA_INICIO);
+}
 // Vales do mês (mes = 'YYYY-MM-01')
 async function _somaValesMes(uid, mes){
+  if(!_valesAbatemFech(uid, mes)) return 0;
   try{
     const rows=await api(`vales?usuario_id=eq.${uid}&mes_ref=eq.${mes}&select=valor`,undefined,undefined,tok());
     return Math.round((rows||[]).reduce((s,v)=>s+(parseFloat(v.valor)||0),0)*100)/100;
   }catch(e){ return 0; }
 }
 async function _vincularValesMes(uid, mes){
+  if(!_valesAbatemFech(uid, mes)) return;
   try{
     const f=await api(`comissoes_fechamento?mes=eq.${mes}&usuario_id=eq.${uid}&select=id`,undefined,undefined,tok());
     const fid=f&&f[0]&&f[0].id; if(!fid) return;
