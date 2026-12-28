@@ -584,6 +584,7 @@ function formulario(v, o){
   abrirModal(h);
   ST._ia = o.ia || null;
   ST._releitura = o.releitura || null;
+  ST._linhaSalva = o.id ? soDig(v.linha_digitavel) : '';   // conta já salva: o valor dela manda (pode ter desconto)
   checar(true);
 }
 
@@ -615,6 +616,7 @@ function checar(primeira){
       if (a.valor) {
         const atual = parseFloat(elV.value);
         if (!atual) elV.value = a.valor.toFixed(2);
+        else if (Math.abs(atual - a.valor) > 0.009 && ST._linhaSalva && soDig(linha) === ST._linhaSalva) msgs.push(['ok', '💡 O valor cheio no boleto é ' + brl(a.valor) + '. Mantive ' + brl(atual) + ' (desconto ou ajuste).']);
         else if (Math.abs(atual - a.valor) > 0.009) { msgs.push(['warn', '⚠️ Pela linha digitável o valor é ' + brl(a.valor) + ' (estava ' + brl(atual) + '). Corrigi.']); elV.value = a.valor.toFixed(2); }
       }
       if (a.vencimento) {
